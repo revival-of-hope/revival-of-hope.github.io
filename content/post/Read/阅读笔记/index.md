@@ -8,8 +8,68 @@ math: true
 
 # 阅读中
 ## Cloud Native Data Security with OAuth
-### ch1: OAuth介绍
+### ch2: OAuth介绍
+>OAuth 2.0 是在 2012 年发布的 RFC 6749 规范中引入的。它引入了一个称为**授权服务器（authorization server）**的组件。该组件将大部分底层安全机制从客户端和 API 中外部化出来。在调用 API 之前，客户端必须获取一个 API 消息凭证，即**访问令牌（access token）**。在此过程中，授权服务器会先对用户进行身份验证（如适用），然后再向客户端返回访问令牌。随后，客户端将访问令牌发送给 API，通常是通过 API 网关进行。API 仅接受包含有效访问令牌的请求。
 
+![示意图](PixPin_2026-11-29_16-14-44.webp)
+
+OAuth是一个协议,而非一个具体实现,这需要我们精心搭配组件来实现API安全.
+
+#### roles
+OAuth中有四个主要角色:
+1. 资源所有者,通常是用户
+2. 资源服务器,通常是后端API
+3. Client: 携带Token访问后端API的应用程序
+4. Authorization Server: 验证资源所有者身份并向客户端颁发Token的实体
+
+每个Token都有一个作用域,限制了Client能够访问哪些API功能,
+
+#### 流程
+OAuth 定义了获取访问令牌的三个主要步骤的抽象：
+
+1. 首先，客户端发起授权请求，向授权服务器表明其请求访问的范围（图 2-1 中的消息 1）。随后，用户显式或隐式地向客户端授予所请求的访问权限（图 2-1 中的消息 2）。
+2. 接下来，客户端使用该授权来获取访问令牌（图 2-1 中的消息 3）。授权服务器向客户端颁发一个反映用户所授予访问权限的访问令牌（图 2-1 中的消息 4）。
+3. 最后，客户端可以将访问令牌发送给资源服务器，代表用户处理受保护的数据（图 2-1 中的消息 5 和 6）。资源服务器使用该访问令牌执行用户级访问控制，并返回相应的数据。
+
+![示意图](PixPin_2026-11-29_16-48-52.webp)
+
+#### The Access Token
+访问令牌主要分为两种类型：**不透明令牌（Opaque Tokens）** 和 **结构化令牌（Structured Tokens）**。
+
+*   **不透明令牌（Opaque Tokens）**
+    *   **本质**：具有（相对）高熵的随机字符串。
+    *   **工作机制**：授权服务器在内部将其与称为“声明（claims）”的属性关联。API 必须调用授权服务器，才能验证该令牌是否有效并获取其关联的声明。
+    *   **安全特性**：攻击者几乎不可能通过猜测伪造出有效的令牌。
+
+*   **结构化令牌（Structured Tokens）**
+    *   **本质**：格式是自包含（self-contained）的。
+    *   **工作机制**：API 可以直接解析令牌来提取声明，无需每次都调用授权服务器（减少了网络开销）。
+    *   **安全特性**：授权服务器始终在令牌中附带数字签名，以保护其完整性不被篡改。
+    *   **主流代表**：JSON Web Token (JWT) 格式。
+
+
+由于访问令牌是 API 消息凭证，客户端应将其视为不透明值，无论其类型如何。客户端不应尝试解析结构化的访问令牌并使用其数据。如果客户端主动基于访问令牌及其数据实现逻辑，则会将数据泄露给客户端——这些数据可能是原本用于 API 的敏感数据。此外，如果授权服务器更改访问令牌及其内容，客户端可能会出现故障或崩溃。这是您不希望看到的。因此，我们强调使用不透明值作为访问令牌，以便客户端能够以最小权限访问业务资源。
+
+
+虽然 `state` 参数允许客户端将授权请求与当前用户的会话关联起来，但**代码交换证明密钥（Proof Key for Code Exchange, PKCE）**扩展（RFC 7636）允许授权服务器将授权请求与令牌请求关联起来。如果没有 PKCE（发音类似 "pixie"），恶意方可能会拦截授权码并将其发送到授权服务器以获取令牌。这种攻击被称为**授权码拦截（authorization code interception）**。对于公共客户端（public clients）而言，攻击者在兑换授权码时无需提供任何客户端凭证，这使得授权码拦截使攻击者能够轻易获取令牌。
+
+PCKE要求客户端在发送授权请求前,先生成一个随机的绑定到当前会话的密钥,授权服务器可以验证签发token时的对应客户端所用验证码的哈希值是否和第一次匹配,从而确保OAuth的发起方也是流程的结束方.
+
+#### The Refresh Token
+刷新令牌的请求会返回一个新的Access Token,一般来说,刷新令牌期限更长,客户端也必须安全地存储它们.
+#### OpenID Connect
+OpenID Connect (OIDC) 是 OAuth 之上的身份验证协议，它允许应用程序根据授权服务器执行的操作来验证用户身份。
+
+OIDC提供了额外的安全机制,因此现在的客户端会将OpenID Connect和OAuth2混合使用
+#### 版本历史
+| 授权模式                                | OAuth 2.0 | OAuth 2.1       |
+| :-------------------------------------- | :-------- | :-------------- |
+| **授权码模式 (Authorization Code)**     | 支持      | 保留，强化 PKCE |
+| **客户端凭证模式 (Client Credentials)** | 支持      | 保留            |
+| **隐式授权模式 (Implicit)**             | 支持      | 移除            |
+| **密码授权模式 (Password)**             | 支持      | 移除            |
+
+### ch3: Security Architecture
 
 ## Learn Kubernetes in a Month of Lunches
 ### ch1: 开始之前
@@ -99,6 +159,84 @@ kubectl get pods
 kubectl get all
 ```
 ### ch3: 网络连接
+在上一章中，您学习了关于 Pod 的两个重要知识点：Pod 是一个虚拟环境，它由 Kubernetes 分配一个 IP 地址；Pod 是可释放的资源，其生命周期由其他资源控制。如果一个 Pod 想要与另一个 Pod 通信，它可以使用 IP 地址。然而，这存在两个问题：首先，如果 Pod 被替换，其 IP 地址也会改变；其次，没有简单的方法可以找到 Pod 的 IP 地址——它只能通过 Kubernetes API 来发现。
+
+对于可能发生变化的资源，需要一个永久地址，这是一个由来已久的问题——互联网通过 DNS（域名系统）解决了这个问题，将易于理解的名称映射到 IP 地址，Kubernetes 也使用了相同的系统。Kubernetes 集群内置了 DNS 服务器，用于将 Service 名称映射到 IP 地址。
+
+![示意图](PixPin_2026-11-29_19-59-49.webp)
+
+Service 是对 Pod 及其网络地址的抽象，就像 Deployment 是对 Pod 及其容器的抽象一样。Service 拥有自己的静态 IP 地址。当消费者向该地址发出网络请求时，Kubernetes 会将其路由到 Pod 的实际 IP 地址。Service 与其 Pod 之间的连接是通过标签选择器建立的，就像 Deployment 和 Pod 之间的连接一样。
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: sleep-2
+  # Services use the core v1 API.
+  # The name of a Service is used as the DNS domain name.
+# The specification requires a selector and a list of ports.
+spec:
+  selector:
+    app: sleep-2 # Matches all Pods with an app label set to sleep-2.
+  ports:
+    - port: 80
+      # Listens on port 80 and sends to port 80 on the Pod
+```
+Service有几种类型,默认类型为ClusterIP,它会创建一个Cluster范围内的IP地址,任何Node上的Pod都可以访问该地址.
+#### Routing external traffic to Pods
+![示意图](PixPin_2026-11-29_20-15-52.webp)
+
+部署方式:
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: numbers-web
+spec:
+  ports:
+    - port: 8080
+      # The port the Service listens on
+      targetPort: 80
+      # The port the traffic is sent to on the Pod
+  selector:
+    app: numbers-web
+  type: LoadBalancer
+  # This Service is available for external traffic.
+```
+NodePort是另一种Service烈性,不需要外部的负载均衡器,相对来说不太灵活,原理如下:
+![示意图](PixPin_2026-11-29_20-20-14.webp)
+
+#### Routing traffic outside Kubernetes
+将Pod路由到集群外部有几种方法:
+1. 使用ExternalName Service,允许通过Kubernetes中的DNS将本地名称解析为确切的IP地址
+2. 使用ClusterIP 服务类型，但没有标签选择器,因此永远不会匹配任何Pod,而是列出需要监听的IP地址
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: numbers-api
+spec:
+  type: ClusterIP
+  # No selector field makes this a headless Service.
+  ports:
+    - port: 80
+---
+kind: Endpoints
+# The endpoint is a separate resource.
+apiVersion: v1
+metadata:
+  name: numbers-api
+subsets:
+  - addresses:
+      # It has a static list of IP addresses . . .
+      - ip: 192.168.123.234
+    ports:
+      - port: 80
+      # and the ports they listen on.
+```
+### ch4: 使用 ConfigMap 和 Secret 配置应用程序
+
 
 ## Fine-Tuning AI
 ### ch1: From Generalist to Specialist
@@ -231,6 +369,14 @@ pip install transformers peft bitsandbytes trl accelerate datasets wandb sentenc
 ### ch4: 数据挖掘
 ## Computer Networks: A Systems Approach
 
+## Modern Mainframe Development
+### ch1: 为什么要成为大型机开发人员
+>克里斯坦森称之为**创新者的窘境**。现有企业通常会投资于现有产品的**可持续性创新**，以维持收入和利润增长。但初创企业则无需顾虑现有产品。它可以承担巨大风险，尝试**颠覆性（革命性）创新**；如果这些创新获得了客户的青睐，其结果对现有企业来说可能是毁灭性的。
+
+通用商业语言 (Common Business Oriented Language,COBOL) 是大型机开发的主要计算机语言,尽管 COBOL 存在一些问题，但它仍然是一种强大的语言。Micro Focus 的一项调查就证明了这一点。约 70% 的受访者表示，他们无意替换或淘汰 COBOL 应用程序。相反，他们更关注使用该语言对现有系统进行现代化改造。
+### ch2: 大型机的世界
+
+# 先放着
 ## INTRODUCTION TO COMPUTER ORGANIZATION: ARM
 ### ch1: 基础介绍
 计算机硬件由三个独立的子系统组成:
@@ -254,7 +400,6 @@ pip install transformers peft bitsandbytes trl accelerate datasets wandb sentenc
 
 尽管我们拥有的存储容量和网络带宽比以往任何时候都要多，但存储和传输视频的需求仍在不断超出可用容量。到2023年，约三分之二的消费级电视机已达到4K分辨率或更高。将高性能视频编解码器集成到智能手机和电视等消费设备中，以及对高分辨率视频的期望，使得在存储或传输前压缩或编码视频，并在显示前解码视频成为常态
 
-# 先放着
 ## The Internals of PostgreSQL(待补充)
 - [英文原版](https://www.interdb.jp/pg/index.html)
 - [中文翻译](https://pgint.vonng.com/)
