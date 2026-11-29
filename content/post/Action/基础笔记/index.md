@@ -5,91 +5,11 @@ description: 大整合
 image: 57793944_p0-浴衣とお面.webp
 math: 
 ---
->之所以叫基础笔记,是因为我真的把除了Agent之外的所有东西都放进来了.具体包含内容为: 计算机网络,操作系统,数据库,编程语言,运维相关,架构相关.基本都是放的心得和一些实战体会,所以比较零散.
-# 基础操作
-## 运维相关
-### 速查表格
-#### 主流服务器厂商和类型
-厂商类型:
-| 厂商                               | 标准云服务器产品                                                                       | 轻量服务器产品                                             | 其他主要计算产品                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------- |
-| Amazon Web Services（AWS）         | [EC2](https://aws.amazon.com/ec2/)（Elastic Compute Cloud）                            | [Lightsail](https://aws.amazon.com/lightsail/)             | EC2 GPU、Bare Metal、Spot Instances            |
-| Microsoft Azure                    | [Azure Virtual Machines](https://azure.microsoft.com/en-us/products/virtual-machines)  | B系列等入门规格VM                                          | Spot VM、Dedicated Host、GPU VM                |
-| Google Cloud（GCP）                | [Compute Engine](https://cloud.google.com/products/compute)（GCE）                     | E2等入门规格VM                                             | GPU VM、Bare Metal Instances                   |
-| Alibaba Cloud（阿里云）            | [ECS](https://www.alibabacloud.com/product/ecs)（Elastic Compute Service）             | Simple Application Server（轻量应用服务器）                | 弹性裸金属、GPU实例                            |
-| Tencent Cloud（腾讯云）            | [CVM](https://cloud.tencent.com/product/cvm)（Cloud Virtual Machine）                  | [Lighthouse](https://cloud.tencent.com/product/lighthouse) | 裸金属云服务器、GPU云服务器                    |
-| Huawei Cloud（华为云）             | [ECS](https://www.huaweicloud.com/intl/en-us/product/ecs.html)（Elastic Cloud Server） | Flexus系列                                                 | BMS裸金属服务器、GPU云服务器                   |
-| 百度智能云                         | [BCC](https://cloud.baidu.com/product/bcc)（Baidu Cloud Compute）                      | 经济型等入门规格                                           | GPU云服务器、专用计算资源                      |
-| 火山引擎（字节跳动）               | [ECS](https://www.volcengine.com/product/ecs)（Elastic Compute Service）               | —                                                          | GPU实例、弹性裸金属                            |
-| Oracle Cloud Infrastructure（OCI） | [OCI Compute](https://www.oracle.com/cloud/compute/)                                   | Always Free适用的VM规格                                    | Bare Metal、GPU实例                            |
-| DigitalOcean                       | [Droplets](https://www.digitalocean.com/products/droplets)                             | Basic Droplets                                             | Dedicated CPU、GPU Droplets                    |
-| Vultr                              | [Cloud Compute](https://www.vultr.com/products/cloud-compute/)                         | Cloud Compute入门规格                                      | Optimized Cloud Compute、Cloud GPU、Bare Metal |
-| Akamai（原Linode）                 | [Linode Compute Instances](https://www.linode.com/products/compute/)                   | Shared CPU Linodes                                         | Dedicated CPU、High Memory、GPU                |
-| Hetzner                            | [Hetzner Cloud](https://www.hetzner.com/cloud/)                                        | Shared Resources                                           | Dedicated Resources、Dedicated Servers         |
-| OVHcloud                           | [Public Cloud Instances](https://www.ovhcloud.com/en/public-cloud/)                    | 入门规格实例                                               | Compute Optimized、Bare Metal                  |
-| IBM Cloud                          | [Virtual Servers for VPC](https://www.ibm.com/products/virtual-servers)                | 小规格Virtual Servers                                      | Bare Metal、Dedicated Host、GPU                |
 
 
-服务器类型:
-| 英文名称                 | 中文名称       | 主要特点                             | 典型用途             |
-| :----------------------- | :------------- | :----------------------------------- | :------------------- |
-| **Compute Instance**     | 计算实例       | 泛指云上的计算资源                   | 通用服务器           |
-| **Cloud Instance**       | 云实例         | 泛称，具体含义看厂商                 | 各类云服务           |
-| **VM Instance**          | 虚拟机实例     | 通过虚拟化技术提供操作系统环境       | Web、API、数据库     |
-| **VPS**                  | 虚拟专用服务器 | 通常配置和价格较简单                 | 个人网站、小项目     |
-| **Bare Metal Server**    | 裸金属服务器   | 直接使用物理服务器，不经普通虚拟机层 | 数据库、高性能计算   |
-| **Dedicated Host**       | 专用宿主机     | 独占物理宿主机，可在上面创建虚拟机   | 隔离、合规           |
-| **General Purpose**      | 通用型实例     | CPU 与内存比例均衡                   | 后端、微服务         |
-| **Compute Optimized**    | 计算优化型     | CPU 相对更强                         | 高计算负载、视频编码 |
-| **Memory Optimized**     | 内存优化型     | 配备更多内存                         | Redis、大型数据库    |
-| **Storage Optimized**    | 存储优化型     | 更强调磁盘吞吐与 IOPS                | 大数据、存储服务     |
-| **GPU Instance**         | GPU 实例       | 提供 GPU 加速计算                    | AI 训练、推理        |
-| **Burstable Instance**   | 突发性能实例   | 通常具有基准 CPU 性能与突发机制      | 低负载网站           |
-| **Spot Instance**        | 抢占式实例     | 使用可回收容量，通常更便宜           | 可中断任务、批处理   |
-| **Serverless Container** | 无服务器容器   | 无需自行管理底层服务器               | 弹性容器工作负载     |
-#### IPv4地址分配
-IPv4的地址分配相当混乱,我们记住特殊的几个即可:
-| 网段             | 地址数量   | 常见用途                           |
-| ---------------- | ---------- | ---------------------------------- |
-| `10.0.0.0/8`     | 16,777,216 | 企业内网、云计算、Kubernetes       |
-| `172.16.0.0/12`  | 1,048,576  | 企业网络、容器网络                 |
-| `192.168.0.0/16` | 65,536     | 家庭路由器、局域网                 |
-| `127.0.0.0/8`    | 16,777,216 | 回环地址（本机通信，如 127.0.0.1） |
-
-#### 主流域名厂商
-| 厂商                       | 国家/地区 | 域名注册产品或平台                                                      | 主要特点                                          |
-| -------------------------- | --------- | ----------------------------------------------------------------------- | ------------------------------------------------- |
-| GoDaddy                    | 美国      | [GoDaddy Domains](https://www.godaddy.com/domains)                      | 大型域名注册商，提供域名交易、邮箱、建站等        |
-| Namecheap                  | 美国      | [Namecheap Domains](https://www.namecheap.com/domains/)                 | 域名注册、隐私保护、DNS及API                      |
-| Cloudflare                 | 美国      | [Cloudflare Registrar](https://domains.cloudflare.com/)                 | 按批发成本价注册及续费，必须使用Cloudflare权威DNS |
-| Porkbun                    | 美国      | [Porkbun Domains](https://porkbun.com/)                                 | 价格透明，提供免费域名隐私保护及DNS               |
-| Dynadot                    | 美国      | [Dynadot Domains](https://www.dynadot.com/)                             | 域名批量管理、交易市场、API                       |
-| Spaceship                  | 美国      | [Spaceship Domains](https://www.spaceship.com/domains/)                 | 低价注册、域名管理、API                           |
-| NameSilo                   | 美国      | [NameSilo](https://www.namesilo.com/)                                   | 域名批量管理、隐私保护、API                       |
-| Squarespace                | 美国      | [Squarespace Domains](https://domains.squarespace.com/)                 | 已接收原Google Domains用户，集成建站服务          |
-| Gandi                      | 法国      | [Gandi Domains](https://www.gandi.net/en/domain)                        | 域名注册、企业域名管理                            |
-| IONOS                      | 德国      | [IONOS Domains](https://www.ionos.com/domains)                          | 域名、主机、邮箱及企业服务                        |
-| OVHcloud                   | 法国      | [OVHcloud Domains](https://www.ovhcloud.com/en/domains/)                | 域名、DNS、云服务器一体化                         |
-| Amazon Web Services（AWS） | 美国      | [Route 53 Domains](https://aws.amazon.com/route53/)                     | 与AWS DNS、云计算资源集成                         |
-| 阿里云（万网）             | 中国      | [阿里云万网](https://wanwang.aliyun.com/)                               | 域名注册、域名交易、DNS、备案                     |
-| 腾讯云                     | 中国      | [腾讯云域名注册](https://cloud.tencent.com/product/domain)              | 域名注册、DNSPod解析、备案                        |
-| 华为云                     | 中国      | [Huawei Cloud Domains](https://www.huaweicloud.com/product/domain.html) | 域名注册、实名认证、DNS、备案                     |
-
-#### 主流指令集架构汇总
-| 架构                   | 常见名称                        | 主要公司/组织                            | 当前热门度 | 软件生态接受程度 | 主要应用场景                          |
-| ---------------------- | ------------------------------- | ---------------------------------------- | ---------: | ---------------: | ------------------------------------- |
-| **x86-64**             | x86-64 / x64 / AMD64 / Intel 64 | Intel、AMD                               |      ★★★★★ |            ★★★★★ | PC、服务器、云、游戏、工作站          |
-| **ARM 64-bit**         | ARM64 / AArch64                 | Arm；Apple、Qualcomm、AWS、NVIDIA 等实现 |      ★★★★★ |            ★★★★★ | 手机、Mac、云服务器、嵌入式、AI       |
-| **RISC-V 64**          | RISC-V / RV64                   | RISC-V International，开放 ISA           |    ★★★★☆ ↑ |          ★★★☆☆ ↑ | MCU、嵌入式、汽车、AI、逐渐进入服务器 |
-| **POWER / Power ISA**  | POWER / PowerPC 64              | IBM、OpenPOWER Foundation                |      ★★☆☆☆ |            ★★★☆☆ | IBM 企业服务器、HPC、数据库           |
-| **IBM z/Architecture** | z/Architecture / IBM Z          | IBM                                      |      ★★☆☆☆ |            ★★★☆☆ | 大型机、银行、保险、核心交易          |
-| **LoongArch**          | LoongArch / 龙芯架构            | 龙芯中科                                 |      ★★☆☆☆ |          ★★☆☆☆ ↑ | 国产 PC、服务器、政企                 |
-| **MIPS**               | MIPS / MIPS64                   | 历史上 MIPS Technologies                 |    ★☆☆☆☆ ↓ |            ★★☆☆☆ | 老路由器、嵌入式、遗留设备            |
-| **SPARC**              | SPARC / SPARC64                 | SPARC International、Oracle、Fujitsu     |    ★☆☆☆☆ ↓ |            ★☆☆☆☆ | 老 Unix/Solaris 企业系统              |
-| **x86 32-bit**         | x86 / IA-32 / i386              | Intel、AMD                               |    ★☆☆☆☆ ↓ |            ★★☆☆☆ | 老 PC、遗留工业系统                   |
-| **ARM 32-bit**         | ARM / ARMv6 / ARMv7             | Arm 生态                                 |    ★★☆☆☆ ↓ |            ★★★☆☆ | 老树莓派、MCU、嵌入式设备             |
-
-#### 主流Linux发行版
+# 操作系统
+## 速查表格
+### 主流Linux发行版
 | 发行版            | 所属家族           | 开发主体 / 背景           | 包管理体系 | 主要定位                 |
 | :---------------- | :----------------- | :------------------------ | :--------- | :----------------------- |
 | **Debian**        | Debian 系          | Debian 社区               | APT / dpkg | 通用系统、服务器、稳定性 |
@@ -111,7 +31,7 @@ IPv4的地址分配相当混乱,我们记住特殊的几个即可:
 3. Arch系: pacman
 4. Apline专用: apk
 
-##### Debian系操作
+#### Debian系操作
 | 命令               | 实际作用             | 会更新已安装的软件吗？ |
 | :----------------- | :------------------- | :--------------------- |
 | `sudo apt update`  | 更新本地的软件包索引 | 不会                   |
@@ -119,122 +39,7 @@ IPv4的地址分配相当混乱,我们记住特殊的几个即可:
 
 ![时间线示例](PixPin_2026-10-11_10-49-51.webp)
 
-
-#### 操作系统年表
-| 年份 | 操作系统 / 项目              | 所属体系           | 历史地位及特点                                                  |
-| :--- | :--------------------------- | :----------------- | :-------------------------------------------------------------- |
-| 1969 | Unix                         | Unix               | 贝尔实验室开发，现代操作系统的重要技术源头                      |
-| 1977 | BSD                          | Unix 衍生          | 加州大学伯克利分校发布早期 BSD，后来发展出多个 BSD 系统         |
-| 1981 | MS-DOS                       | DOS                | 微软面向 IBM PC 时代的重要命令行操作系统                        |
-| 1983 | GNU 项目                     | 类 Unix            | 自由软件操作系统项目启动，后来提供了大量 GNU/Linux 用户空间工具 |
-| 1984 | Macintosh System Software    | Classic Mac OS     | 苹果早期图形界面操作系统                                        |
-| 1985 | Windows 1.0                  | Windows            | 微软早期图形操作环境，运行于 MS-DOS 之上                        |
-| 1991 | Linux Kernel                 | Linux              | Linus Torvalds 发布 Linux 内核，现代 Linux 发行版的基础         |
-| 1992 | SLS                          | Linux              | 最早一批综合性 Linux 发行版之一                                 |
-| 1992 | Solaris                      | Unix               | Sun 推出的企业级 Unix 系统                                      |
-| 1993 | Slackware                    | Linux / 独立       | 历史最悠久且仍在维护的 Linux 发行版之一                         |
-| 1993 | Debian                       | Linux / Debian 系  | 社区主导的发行版，后来衍生 Ubuntu 等系统                        |
-| 1993 | FreeBSD                      | BSD                | 基于 BSD 技术传统发展的独立 Unix-like 操作系统                  |
-| 1993 | Windows NT                   | Windows NT         | 微软现代 Windows 内核体系的重要起点                             |
-| 1994 | Red Hat Linux                | Linux / Red Hat 系 | 早期重要的商业 Linux 发行版                                     |
-| 1994 | SUSE Linux                   | Linux / SUSE 系    | 欧洲重要的 Linux 发行版，后来发展出企业服务器产品               |
-| 1995 | Windows 95                   | Windows            | 推广开始菜单、任务栏等经典界面                                  |
-| 1996 | Linux Mint 的前身？          | —                  | 此时尚不存在 Linux Mint；该发行版实际于 2006 年推出             |
-| 1998 | Windows 98                   | Windows            | 面向个人电脑的 Windows 9x 系统                                  |
-| 2000 | Windows 2000                 | Windows NT         | 将 NT 技术进一步推广到专业桌面与服务器                          |
-| 2000 | SUSE Linux Enterprise Server | Linux / SUSE 系    | 企业级 Linux 服务器产品                                         |
-| 2001 | Mac OS X                     | Unix / Darwin      | 苹果转向基于 Darwin 的现代 macOS 技术体系                       |
-| 2001 | Windows XP                   | Windows NT         | 微软统一消费级与专业桌面 Windows 的重要版本                     |
-| 2002 | RHEL                         | Linux / Red Hat 系 | Red Hat Enterprise Linux，面向企业长期维护                      |
-| 2002 | Arch Linux                   | Linux / Arch 系    | 强调简洁、可定制和滚动更新                                      |
-| 2002 | Gentoo Linux                 | Linux / 独立       | 以源码构建和 Portage 包管理闻名                                 |
-| 2003 | Fedora Core                  | Linux / Red Hat 系 | 社区发行版，强调较新的技术                                      |
-| 2004 | Ubuntu                       | Linux / Debian 系  | Canonical 推出，强调易用性和规律发布                            |
-| 2004 | CentOS Linux                 | Linux / RHEL 兼容  | 曾广泛用于企业服务器                                            |
-| 2005 | openSUSE                     | Linux / SUSE 系    | 社区发行版，拥有独立的发布体系                                  |
-| 2005 | Alpine Linux                 | Linux / 独立       | 轻量发行版，后来广泛应用于容器环境                              |
-| 2006 | Linux Mint                   | Linux / Ubuntu 系  | 强调传统桌面体验和易用性                                        |
-| 2007 | iPhone OS（后称 iOS）        | Apple / Darwin     | 苹果移动操作系统                                                |
-| 2008 | Android                      | Linux 内核         | Google 主导的移动操作系统平台                                   |
-| 2013 | Kali Linux                   | Linux / Debian 系  | 面向安全测试和渗透测试                                          |
-| 2015 | Windows 10                   | Windows NT         | 微软重要的现代桌面操作系统版本                                  |
-| 2019 | CentOS Stream                | Linux / Red Hat 系 | 参与 RHEL 后续版本开发的上游发行版                              |
-
-
-| 技术路线       | 发展脉络                                                                                |
-| :------------- | :-------------------------------------------------------------------------------------- |
-| **Unix**       | Unix（1969）→ BSD（1977）→ FreeBSD（1993）                                              |
-| **GNU/Linux**  | GNU 项目（1983）+ Linux 内核（1991）→ 各类 GNU/Linux 发行版                             |
-| **Debian 系**  | Debian（1993）→ Ubuntu（2004）→ Linux Mint（2006）                                      |
-| **Red Hat 系** | Red Hat Linux（1994）→ RHEL（2002）、Fedora（2003）→ CentOS Stream（2019）              |
-| **SUSE 系**    | SUSE Linux（1994）→ SLES（2000）→ openSUSE 项目（2005）                                 |
-| **Windows**    | MS-DOS（1981）→ Windows 1.0（1985）→ Windows NT（1993）→ Windows 2000 / XP → Windows 10 |
-| **Apple**      | Classic Mac OS（1984）→ Mac OS X（2001）→ iPhone OS（2007）                             |
-## 操作系统相关
-### Unix标准
-#### POSIX
-POSIX 全称为 `Portable Operating System Interface`（可移植操作系统接口），是由 IEEE 等标准化组织制定的一系列操作系统接口标准。它的核心目的，是让开发者能够使用一套统一的接口，在不同的类 Unix 操作系统上编写程序。
-
-POSIX涵盖以下内容:
-| 领域         | 典型接口                         | 用途                  |
-| :----------- | :------------------------------- | :-------------------- |
-| 文件操作     | `open`, `read`, `write`, `close` | 文件读写              |
-| 进程管理     | `fork`, `exec`, `waitpid`        | 创建和管理进程        |
-| 线程管理     | `pthread_create`, `pthread_join` | 多线程编程            |
-| 进程同步     | `sem_wait`, `pthread_mutex_lock` | 信号量、互斥锁        |
-| 网络通信     | `socket`, `bind`, `connect`      | 网络编程              |
-| I/O 多路复用 | `select`, `poll`                 | 同时管理多个 I/O 对象 |
-| Shell 和工具 | `sh`, `grep`, `awk`              | 命令行环境            |
-
-
-#### Berkeley Socket(BSD Socket)
-它在 1983 年发布的 4.2BSD Unix 中出现，为 Unix 系统提供了一套广泛使用的 TCP/IP 网络编程接口。其核心思想是：使用 Socket（套接字）作为通信端点，让应用程序通过统一的函数与操作系统网络协议栈交互。BSD Socket在01年被纳入到POSIX标准中,因此也被称为POSIX Socket.
-
-典型的几个操作函数如下:
-| 函数                | 作用               |
-| :------------------ | :----------------- |
-| `socket()`          | 创建套接字         |
-| `bind()`            | 绑定 IP 地址和端口 |
-| `listen()`          | 监听连接           |
-| `accept()`          | 接受客户端连接     |
-| `connect()`         | 连接远程服务器     |
-| `send()` / `recv()` | 发送和接收数据     |
-| `close()`           | 关闭文件描述符     |
-
-#### ELF
-ELF（Executable and Linkable Format，可执行与可链接格式） 是 Unix/Linux 系统中广泛使用的一种二进制文件格式标准。
-
-它规定了编译后的程序、目标文件、动态链接库等文件如何组织，以及链接器和操作系统如何解释这些文件。
-#### Bash/sh
-sh于1971年在贝尔实验室诞生,是UNIX的命令解释器,而在1979年,Stephen Bourne开发了Bourne Shell,改进了原本的sh并加入了脚本语言,1989年时,GNU项目开发了Bourne Again Shell(BASH),补充了更多功能.
-
-通常来说,用POSIX标准里的sh的功能就足够了,Bash的功能过于臃肿,因此后来又开发了ash,Dash等Shell来简化命令执行,Debian系的Linux发行版用的就都是Dash.
-
-再讲一下在sh系脚本中必须出现在第一行的`#!/bin/bash`或者`#!/bin/sh`声明,这被称为**Shebang**,它的作用是：告诉操作系统应该使用哪个解释器来执行这个文件。
-
-- 至于为什么这么读,是因为#读作Sharp,而!读作Bang,连起来就是Shebang,显然是某个对命名一点都不讲究的hacker搞出来的
-
-当可执行文件以 #! 开头时，系统将后续内容识别为Shell路径:
-```sh
-#!/bin/bash
-
-echo "Hello World"
-```
-
-
-| 场景                        | 推荐做法                 |
-| :-------------------------- | :----------------------- |
-| Linux Bash 脚本             | `#!/bin/bash`            |
-| 跨平台 Bash 脚本            | `#!/usr/bin/env bash`    |
-| POSIX Shell 脚本            | `#!/bin/sh`              |
-| Python 可执行脚本           | `#!/usr/bin/env python3` |
-| 始终通过 `bash xxx.sh` 执行 | 可以省略                 |
-
-在Docker容器中,推荐使用 `#!/bin/sh`，因为大多数 Linux 基础镜像都有 `/bin/sh`，但不一定安装了 Bash。
-
-
-### Linux命令
-#### 常用命令
+### 常用命令
 | 序号 | 分类       | 命令     | 全名                            | 作用                         | 常见用法                         |
 | ---- | ---------- | -------- | ------------------------------- | ---------------------------- | -------------------------------- |
 | 1    | 文件与目录 | `pwd`    | Print Working Directory         | 查看当前工作目录             | `pwd`                            |
@@ -286,35 +91,74 @@ echo "Hello World"
 | 47   | 压缩与传输 | `scp`    | Secure Copy                     | 基于 SSH 传输文件            | `scp file.txt user@server:/tmp/` |
 
 
-#### 学习资料
-- [在线学习](https://cmdchallenge.com/#/move_file)
-#### 学习方法
-这个年代还要开虚拟机就太low了,用docker运行不就行了.
 
-先写一个`compose.yml`:
-```yml
-services:
-  linux:
-    image: ubuntu:24.04
-    container_name: linux-lab
-    stdin_open: true
-    tty: true
-    command: bash
+## Unix标准
+### POSIX
+POSIX 全称为 `Portable Operating System Interface`（可移植操作系统接口），是由 IEEE 等标准化组织制定的一系列操作系统接口标准。它的核心目的，是让开发者能够使用一套统一的接口，在不同的类 Unix 操作系统上编写程序。
+
+POSIX涵盖以下内容:
+| 领域         | 典型接口                         | 用途                  |
+| :----------- | :------------------------------- | :-------------------- |
+| 文件操作     | `open`, `read`, `write`, `close` | 文件读写              |
+| 进程管理     | `fork`, `exec`, `waitpid`        | 创建和管理进程        |
+| 线程管理     | `pthread_create`, `pthread_join` | 多线程编程            |
+| 进程同步     | `sem_wait`, `pthread_mutex_lock` | 信号量、互斥锁        |
+| 网络通信     | `socket`, `bind`, `connect`      | 网络编程              |
+| I/O 多路复用 | `select`, `poll`                 | 同时管理多个 I/O 对象 |
+| Shell 和工具 | `sh`, `grep`, `awk`              | 命令行环境            |
+
+
+### Berkeley Socket(BSD Socket)
+它在 1983 年发布的 4.2BSD Unix 中出现，为 Unix 系统提供了一套广泛使用的 TCP/IP 网络编程接口。其核心思想是：使用 Socket（套接字）作为通信端点，让应用程序通过统一的函数与操作系统网络协议栈交互。BSD Socket在01年被纳入到POSIX标准中,因此也被称为POSIX Socket.
+
+典型的几个操作函数如下:
+| 函数                | 作用               |
+| :------------------ | :----------------- |
+| `socket()`          | 创建套接字         |
+| `bind()`            | 绑定 IP 地址和端口 |
+| `listen()`          | 监听连接           |
+| `accept()`          | 接受客户端连接     |
+| `connect()`         | 连接远程服务器     |
+| `send()` / `recv()` | 发送和接收数据     |
+| `close()`           | 关闭文件描述符     |
+
+### ELF
+ELF（Executable and Linkable Format，可执行与可链接格式） 是 Unix/Linux 系统中广泛使用的一种二进制文件格式标准。
+
+它规定了编译后的程序、目标文件、动态链接库等文件如何组织，以及链接器和操作系统如何解释这些文件。
+### Bash/sh
+sh于1971年在贝尔实验室诞生,是UNIX的命令解释器,而在1979年,Stephen Bourne开发了Bourne Shell,改进了原本的sh并加入了脚本语言,1989年时,GNU项目开发了Bourne Again Shell(BASH),补充了更多功能.
+
+通常来说,用POSIX标准里的sh的功能就足够了,Bash的功能过于臃肿,因此后来又开发了ash,Dash等Shell来简化命令执行,Debian系的Linux发行版用的就都是Dash.
+
+再讲一下在sh系脚本中必须出现在第一行的`#!/bin/bash`或者`#!/bin/sh`声明,这被称为**Shebang**,它的作用是：告诉操作系统应该使用哪个解释器来执行这个文件。
+
+- 至于为什么这么读,是因为#读作Sharp,而!读作Bang,连起来就是Shebang,显然是某个对命名一点都不讲究的hacker搞出来的
+
+当可执行文件以 #! 开头时，系统将后续内容识别为Shell路径:
+```sh
+#!/bin/bash
+
+echo "Hello World"
 ```
-然后运行以下命令启动并运行bash:
-```bash
-docker compose up -d
-docker exec -it linux-lab bash
-```
 
-![示意图](PixPin_2026-09-17_12-02-10.webp)
 
-效果杠杠的好不好!
+| 场景                        | 推荐做法                 |
+| :-------------------------- | :----------------------- |
+| Linux Bash 脚本             | `#!/bin/bash`            |
+| 跨平台 Bash 脚本            | `#!/usr/bin/env bash`    |
+| POSIX Shell 脚本            | `#!/bin/sh`              |
+| Python 可执行脚本           | `#!/usr/bin/env python3` |
+| 始终通过 `bash xxx.sh` 执行 | 可以省略                 |
 
+在Docker镜像中,推荐使用 `#!/bin/sh`，因为大多数 Linux 基础镜像都有 `/bin/sh`，但不一定安装了 Bash。
 
 ### Socket编程
 了解
 
+# 网络安全与身份验证
+
+# 杂项
 ## 部署与构建
 
 ### GitHub Actions
@@ -471,7 +315,7 @@ jobs:
 
 ### 跨平台构建
 #### 总表
-| 时间            | 技术                           | 原本熟悉的技术 → 目标平台                    | 核心实现方式                                                                 | 历史意义 / 今天怎么看                                                                                                                                          |
+| 时间            | 技术                           | 原本熟悉的技术 → 目标平台                    | 核心实现方式                                                                 | 历史意义                                                                                                                                                       |
 | --------------- | ------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1995**        | **Qt**                         | C++ → Windows/Linux/macOS，后来移动端        | 自己提供跨平台 GUI 抽象层                                                    | 很早的“一套 API 多平台”代表，更像传统跨平台 GUI 框架                                                                                                           |
 | **2008**        | **PhoneGap** → Apache Cordova  | HTML/CSS/JS → iOS/Android                    | **WebView + JS↔Native Bridge**                                               | 现代 Hybrid App 路线的重要起点。PhoneGap 2008 年由 Nitobi 开始，2011 年进入 Apache 后成为 Cordova。([Apache Cordova][1])                                       |
@@ -680,8 +524,6 @@ React Native由Facebook于15年发布的多平台(除了Linux)打包框架.
 支持全平台,但需要专门学习dart语言,实际上是一个更难用的Javascript
 
 
-
-
 ## 个人实践
 ### 个人项目部署
 对于个人项目来说,Docker Compose+Dokploy简直不能太好用,基本的流程如下:
@@ -717,8 +559,6 @@ curl -sSL https://dokploy.com/install.sh | sh
 但如果我们将端口映射填写为`5432:5432`,则一般不会有问题,如果用IPv4连接,Docker就用IPv4回答,如果用IPv6连接,Docker就用IPv6回答.
 
 # 后端专题
->[!TIP]
->曾经我在给每个编程语言都写了几万字的笔记,后来发现基本全是废话,没有什么可读性,远不如专业技术书籍来得有用,真遇到不会的了,也不如查AI来的快,所以,我现在只会放自己的心得了.
 ## 共性与杂谈
 ### Markup Language的历史
 关键技术的时间线:
@@ -730,7 +570,6 @@ curl -sSL https://dokploy.com/install.sh | sh
 | **1984–1985**  | **LaTeX**                    | 高层排版标记系统    | 科研论文、图书       | 至今科研领域主流                     |
 | **1986**       | **SGML**                     | 元标记语言          | 大型结构化文档       | HTML、XML 的重要祖先                 |
 | **1990–1991**  | **HTML**                     | 超文本标记语言      | Web 页面             | 当今最重要的标记语言之一             |
-| **1991**       | **DocBook**                  | SGML/XML 文档语言   | 技术书籍、软件文档   | 技术出版经典标准                     |
 | **1992**       | **Setext**                   | 轻量级标记          | 邮件、电子出版       | Markdown 等思想的先驱之一            |
 | **1995**       | **Wiki markup / WikiText**   | 轻量级标记          | Wiki                 | 开创“普通人直接编辑网页”模式         |
 | **1998**       | **XML**                      | 元标记语言          | 数据和文档结构       | 企业系统、配置、协议、文档中仍很重要 |
@@ -802,9 +641,10 @@ curl -sSL https://dokploy.com/install.sh | sh
 ! 月出惊山鸟，
 # 时鸣春涧中。
 ```
-### 各门语言中导入机制的处理(待补充)
-一开始以为导入不就是将文件插入过来合并到一起嘛,后来发现除了C/Cpp之外,其他语言的做法都不是这样
+
 ### 正则表达式
+一个[网站](https://regexlearn.com/zh-cn)就够了,做的相当不错.
+### 各门语言中导入机制的处理(待补充)
 
 ## Python
 ### 搭建GPU环境(26/1)

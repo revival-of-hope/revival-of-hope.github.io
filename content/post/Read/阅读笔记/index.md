@@ -7,6 +7,10 @@ math: true
 ---
 
 # 阅读中
+## Cloud Native Data Security with OAuth
+### ch1: OAuth介绍
+
+
 ## Learn Kubernetes in a Month of Lunches
 ### ch1: 开始之前
 >但 Kubernetes 是一个庞大的主题，我无法涵盖所有内容。最大的空白在于管理方面。我不会深入探讨集群的设置和管理，因为不同基础设施下的情况各异。如果你计划将云端作为生产环境运行 Kubernetes，那么许多这类顾虑通常已由托管服务妥善解决。如果你想获得 Kubernetes 认证，本书是一个很好的起点，但它无法让你一步到位。Kubernetes 主要有两项认证：Certified Kubernetes Application Developer (CKAD) 和 Certified Kubernetes Administrator (CKA)。本书涵盖了 CKAD 考试大纲约 80% 的内容，以及 CKA 考试大纲约 50% 的内容。

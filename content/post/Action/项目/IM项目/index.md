@@ -2513,18 +2513,6 @@ def seed_user(uow: UOW) -> User:
 
 剩下的部分就由AI完成了:
 ```py
-import pytest
-
-from app.models.exceptions import FriendNotExist, UserNotFound
-from app.repo.dto import FriendHandlerDTO
-from app.services.users import UserService
-from tests.utils.users import (
-    seed_user,
-    random_lower_string,
-    random_email,
-)
-
-
 def test_user_register(userservice: UserService) -> None:
     username = random_lower_string()
     email = random_email()
@@ -2713,4 +2701,66 @@ def test_delete_friend_not_exist(
       1. delete_user
    2. `/users/me/friends`: 用户删除好友
       1. delete_friend
+
+我们最开始就写好了路由层对应的users.py,但现在计划略有变动,所以函数名上也要修改一下,占位符如下:
+```py
+from fastapi import APIRouter
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("")
+def admin_get_users(): ...
+
+
+@router.get("/me")
+def get_user_info(): ...
+
+
+@router.get("/me/friends")
+def get_friends(): ...
+
+
+@router.post("")
+def user_register(): ...
+
+
+@router.post("/me/friends")
+def add_friend(): ...
+
+
+@router.delete("/me")
+def delete_user(): ...
+
+
+@router.delete("/me/friends")
+def delete_friend(): ...
+```
+#### 依赖注入
+首先,我们需要完成Service的依赖注入:
+```py
+def get_user_service(session: SessionDep) -> UserService:
+    uow = UOW(session)
+    return UserService(uow)
+
+
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+```
+
+然后是完成用户的认证依赖,这需要我们先完成签发token的`/auth/access-token`路由,而这又需要我们在service层预先实现一个用户验证路由:
+```py
+    def verify_user(self, form: OAuthSchema) -> int:
+        with self.uow as uow:
+            user = uow.users.get_user_by_email(form.email)
+            if user is None:
+                verify_password(form.password, DUMMY_HASH)
+                raise UserNotFound(0)
+            if not verify_password(form.password, user.hashed_password):
+                raise PasswordUnmatch()
+            return user.id
+```
+然后再实现router层的签发...
+#### ADR: 系统学习用户认证
+发现我在用户认证上的概念完全不清晰,所以打算系统学习一遍
+
 
