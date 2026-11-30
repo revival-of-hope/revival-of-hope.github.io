@@ -254,6 +254,35 @@ subsets:
       # and the ports they listen on.
 ```
 ### ch4: 使用 ConfigMap 和 Secret 配置应用程序
+容器中,我们会注入环境变量:
+```yaml
+spec:
+  containers:
+    - name: sleep
+      image: kiamol/ch03-sleep
+      env:
+        # Sets environment variables
+        - name: KIAMOL_CHAPTER
+          # Defines the name of the variable to create
+          value: "04"
+          # Defines the value to set for the variable
+```
+在 Pod 规范中直接设置环境变量对于简单的配置来说没问题，但实际应用通常有更复杂的配置需求，这时就需要使用 ConfigMap。
+
+ConfigMap和Pod之间是多对多的关系,可以随意使用,相互独立:
+![示意图](PixPin_2026-11-30_19-58-37.webp)
+
+除了用kubectl指定ConfigMap字面值,我们也可以将env文件注入到某个ConfigMap中:
+
+![示意图](PixPin_2026-11-30_20-02-11.webp)
+
+其中,cm是configmap的缩写.
+
+#### secrets
+对于敏感数据,k8s提供了secrets,创建方法和configmap类似,但k8s会尽量避免泄露:
+![示意图](PixPin_2026-11-30_20-09-48.webp)
+
+### ch5: Storing data with volumes, mounts, and claims
 
 
 ## Fine-Tuning AI
