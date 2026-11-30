@@ -339,7 +339,152 @@ claude原生的Messages API对应的thinking字段和openai一样,也是后五�
 ![示意图](PixPin_2026-11-26_16-08-55.webp)
 
 开了thinking之后,thinking字段是在API里独立输出的,所以我们需要独立提取,不能与output_text混在一起:
+```py
+while True:
+        user_input = input("User: ")
 
+        if user_input == "q":
+            break
 
+        print("Thinking: ", end="", flush=True)
+
+        with model(user_input) as stream:
+            for event in stream:
+                match event.type:
+                    case "response.reasoning_text.delta":
+                        print(event.delta, end="", flush=True)
+                    case "response.reasoning_text.done":
+                        print("\nAssistant: ", end="", flush=True)
+
+                    case "response.output_text.delta":
+                        print(event.delta, end="", flush=True)
+
+                    case "response.completed":
+                        print()
+                        break
+```
+
+### 消息列表构造
+```py
+def mini_loop() -> None:
+    model = Model(
+        api_key=settings.llm_api_key,
+        url=settings.llm_base_url,
+        model_name=settings.llm_model,
+        effort=settings.effort,
+        instructions="You are a helpful assistant.",
+    )
+    messages: ResponseInputParam = []
+
+    while True:
+        user_input = input("User: ")
+
+        if user_input == "q":
+            break
+        messages.append(
+            {
+                "role": "user",
+                "content": user_input,
+            }
+        )
+        print("Thinking: ", end="", flush=True)
+
+        with model(messages) as stream:
+            for event in stream:
+                match event.type:
+                    case "response.reasoning_text.delta":
+                        print(event.delta, end="", flush=True)
+                    case "response.reasoning_text.done":
+                        print("\nAssistant: ", end="", flush=True)
+
+                    case "response.output_text.delta":
+                        print(event.delta, end="", flush=True)
+
+                    case "response.completed":
+                        print("\n")
+                        messages.extend(
+                            item.model_dump(
+                                mode="json",
+                                exclude_none=True,
+                            )  # type: ignore
+                            for item in event.response.output
+                        )
+                        break
+
+    model.client.close()
+```
+### 异常处理
+考虑到首Token延迟,消息未完整输出等异常,我们需要引入异常处理:
+```py
+def mini_loop() -> None:
+    model = Model(
+        api_key=settings.llm_api_key,
+        url=settings.llm_base_url,
+        model_name=settings.llm_model,
+        effort=settings.effort,
+        instructions="You are a helpful assistant.",
+    )
+    messages: ResponseInputParam = []
+
+    while True:
+        user_input = input("User: ")
+
+        if user_input == "q":
+            break
+        messages.append(
+            {
+                "role": "user",
+                "content": user_input,
+            }
+        )
+        print("Thinking: ", end="", flush=True)
+        try:
+            with model(messages) as stream:
+                for event in stream:
+                    match event.type:
+                        case "response.reasoning_text.delta":
+                            print(event.delta, end="", flush=True)
+                        case "response.reasoning_text.done":
+                            print("\nAssistant: ", end="", flush=True)
+
+                        case "response.output_text.delta":
+                            print(event.delta, end="", flush=True)
+
+                        case "response.completed":
+                            print("\n")
+                            messages.extend(
+                                item.model_dump(
+                                    mode="json",
+                                    exclude_none=True,
+                                )  # type: ignore
+                                for item in event.response.output
+                            )
+                            break
+                        case "response.incomplete":
+                            details = event.response.incomplete_details
+                            raise ResponseIncomplete(
+                                details.reason or "unkown" if details else "unkown"
+                            )
+
+                        case "response.failed":
+                            error = event.response.error
+                            raise ResponseFailed(
+                                error.code if error else "unkown",
+                                error.message if error else "unkown error",
+                            )
+        except ResponseIncomplete, ResponseFailed:
+            print("response stopped or failed")
+        except AuthenticationError:
+            print("API Key Error: Invalid API key")
+
+        except BadRequestError as e:
+            print(f"Invalid request: {e.message}")
+
+        except APIError as e:
+            print(f"API error: {e.message}")
+    model.client.close()
+```
+目前先这么实现,免得抛出异常会影响用户的对话循环
+## ch3: 联网搜索和工具基类
 
 
