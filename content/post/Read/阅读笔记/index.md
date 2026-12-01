@@ -472,6 +472,9 @@ pip install transformers peft bitsandbytes trl accelerate datasets wandb sentenc
     *   公司拥有悠久的卓越支持历史。
 
 ### ch3: 开发环境
+## CSNOTE选读
+### 数据库
+#### 原理
 
 # 先放着
 ## INTRODUCTION TO COMPUTER ORGANIZATION: ARM
