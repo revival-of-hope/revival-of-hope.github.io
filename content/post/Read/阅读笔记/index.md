@@ -9,6 +9,35 @@ math: true
 # 阅读中
 ## Software Security for Developers
 ### ch1: 理解应用安全
+简单介绍了为什么要注重安全
+### ch2: Standards for implementing authentication
+有三种实现客户登录的主要方法:
+*   **通过 OAuth2 或 OIDC 使用第三方账户**
+    *   支持 Google、Microsoft、Facebook、X 和 GitHub 等热门在线服务账户复用，免去创建新密码。
+    *   将账户保护责任转移给拥有更多资源的大型组织。
+    *   OAuth2 和 OIDC 是行业标准协议，支持跨服务使用现有账户。
+*   **使用 WebAuthn 执行无密码生物识别登录**
+    *   利用设备的面部识别或指纹扫描进行登录，方便且流行。
+    *   WebAuthn 是通过设备生物识别进行 Web 身份验证的新行业标准，在主流生态系统和桌面浏览器中广泛支持。
+    *   该协议可消除登录过程中的密码。
+*   **使用基于用户名和密码的多因素身份验证**
+    *   作为不支持 WebAuthn 或无社交账户用户的备选方案。
+    *   最佳实践是提供多因素身份验证（如身份验证器应用或短信验证码）作为基于密码登录的补充。
+
+### ch4: 消息完整性和身份验证
+>假设你想在应用程序中添加一个社交登录按钮，比如“使用 Google 登录”。你就必须使用 OpenID Connect (OIDC) 和 Open Authorization (OAuth) 2.0 等协议。OIDC 构建在 JSON Web Token (JWT) 标准之上，这意味着你需要理解 JSON Web Signature (JWS) 和 JSON Web Encryption (JWE)。要理解 JWS，你必须理解 HMAC。要理解 HMAC，你必须理解密码学哈希函数和消息认证码 (MAC) 的概念。现在这些名词可能看起来都很陌生，但这正是你将在本书中学习的内容。
+
+#### 哈希密码
+哈希函数接受任意长度的输入，并将其映射到固定长度的比特串。对字符串“abc”或 4 GB 的电影文件执行 SHA-256 哈希函数，会生成一个 256 位的输出字符串。
+
+输入空间无限，输出空间却只有 \(2^{256}\) 种可能。根据鸽巢原理（Pigeonhole Principle），必然存在不同输入对应相同输出的情况，即哈希碰撞（Hash Collision）。
+
+但由于hash函数具有单向性,给定哈希函数的输出，无法确定运行该函数的原始输入,所以在实际应用中,给定一个hash值,就连一个可能的结果都找不到.
+
+SHA-2 和 SHA-3 算法可以配置为产生 224、256、384 或 512 位的输出。输出越长，安全性越高。选择输出大小取决于内存、速度和安全性之间的权衡。目前，256 位输出被认为是安全的最低设置。在编写使用密码学哈希函数的代码之前，请先研究推荐的输出大小。网站 www.keylength.com 汇总了各个政府组织关于各种密码学算法应使用的最小密钥长度的建议。
+### ch5: Advanced Encryption Standard (AES) 
+
+
 
 ## Learn Kubernetes in a Month of Lunches
 ### ch1: 开始之前
@@ -204,7 +233,95 @@ ConfigMap和Pod之间是多对多的关系,可以随意使用,相互独立:
 ![示意图](PixPin_2026-11-30_20-09-48.webp)
 
 ### ch5: Storing data with volumes, mounts, and claims
+如果容器内的应用崩溃，容器退出，Pod 将启动一个替代容器。新容器将使用容器镜像中的文件系统和一个新的可写层，而之前容器在其可写层中写入的所有数据都将丢失。
 
+volumeMounts可以选择与特定的Pod绑定(当Pod被替换后就会失效),也可以选择通过HostPath的方式挂载到特定节点的磁盘中,在该节点上运行的所有Pod都可以继承这个volume(这确实不够安全).
+
+但在多节点集群中(如果不是多节点反而奇怪了),我们还使用上述挂载方式的话,就需要Pod始终运行在同一节点上,显然,如果节点离线了,数据就丢失了,这同样是不可行的.
+
+```yaml
+spec:
+  # This is an abridged Pod spec;
+  containers:
+    # the full spec also contains a configMap volume mount.
+    - image: nginx:1.17-alpine
+      name: nginx
+      ports:
+        - containerPort: 80
+      volumeMounts:
+        - name: cache-volume
+          mountPath: /data/nginx/cache
+          # The proxy cache path
+  volumes:
+    - name: cache-volume
+      hostPath:
+        # Using a directory on the node
+        path: /volumes/nginx/cache
+        # The volume path on the node
+        type: DirectoryOrCreate
+        # creates a path if it doesn’t exist
+```
+
+为了存储集群范围的数据,可以从任意节点访问一个volume,我们可以使用PersistentVolume(PV)和PersistentVolumeClaims,它同样也是一个Kubernetes对象,需要通过yml文件声明:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv01
+  # A generic storage unit with a generic name
+spec:
+  capacity:
+    storage: 50Mi
+    # The amount of storage the PV offers
+  accessModes:
+    - ReadWriteOnce
+    # How the volume can be accessed by Pods
+    # It can only be used by one Pod.
+  nfs:
+    # This PV is backed by NFS.
+    server: nfs.my.network
+    # Domain name of the NFS server
+    path: "/kubernetes-volumes"
+    # Path to the NFS share
+```
+- Pod 是对计算层的抽象，Service 是对网络层的抽象。在存储层，抽象概念是 PersistentVolume (PV) 和 PersistentVolumeClaims。
+
+Pod不能直接使用PV,而是要通过PVC来声明它,Kubernetes负责将PVC与PV进行匹配,PVC和PV之间是一对一的,但多个Pod可以声明同一个PVC.
+
+**如果要让PV持久化,就需要将其部署到云平台或者本地的存储集群上.**
+
+- 我一开始还以为Kubernetes能够牛到随便迁移数据,看来还是太过于神化它了.
+
+### ch6: 扩展应用程序
+![deploy](PixPin_2026-12-06_11-04-07.webp)
+
+大多数情况下，您会使用 Deployment 来描述您的应用程序；Deployment 是一个控制器，用于管理 ReplicaSet，而 ReplicaSet 又是一个控制器，用于管理 Pod。您可以直接创建 ReplicaSet 而不是使用 Deployment:
+```yaml
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: whoami-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: whoami-web
+  template:
+    # The spec is almost identical to a Deployment.
+    # The selector for the ReplicaSet to find its Pods
+    # The usual Pod spec follows.
+```
+
+>Kubernetes 中网络和计算之间的抽象化使得扩展变得如此轻松。此时此刻，您或许会感到一丝欣喜——所有复杂的概念突然变得清晰明了，您也明白了资源分离是如何促成一些强大功能的。这就是扩展的核心：您可以运行任意数量的 Pod，它们都位于同一个 Service 之后。当消费者访问 Service 时，Kubernetes 会将负载分配到各个 Pod 上。
+
+ReplicaSet 仍然是扩展机制：当您增加或减少 Deployment 中的副本数时，它只会更新 ReplicaSet。Deployment 本身就是部署机制，它通过多个 ReplicaSet 来管理应用程序更新。
+
+如果只是增减pod数量,那么deployments仍然会复用原来的ReplicaSet,但如果更改的Pod内部的标签和内容,那么就会启用新的ReplicaSet,老的ReplicaSet会暂停运行.
+
+如果您的应用程序需要扩展性和存储，您可以使用其他类型的控制器。在本章的剩余部分，我们将介绍 DaemonSet；最后一种类型是 StatefulSet，它很快就会变得复杂，我们将在第 8 章中详细讲解。DaemonSet 和 StatefulSet 都是 Pod 控制器，虽然它们的使用频率远低于 Deployment，但您需要了解它们的功能，因为它们支持一些强大的模式。
+
+### ch7: 使用多容器 Pod 扩展应用程序
 
 ## Fine-Tuning AI
 ### ch1: From Generalist to Specialist
@@ -335,64 +452,30 @@ pip install transformers peft bitsandbytes trl accelerate datasets wandb sentenc
 5. DigitalOcean: 由AMD提供ROCm芯片
 
 ### ch4: 数据挖掘
+你可以通过代码访问和下载这些huggingface上的数据：
+
+| 数据集名称         | 中文名称       | 规模与特点                                                                                                                | 典型应用场景 / 核心优势                                                                    |
+| :----------------- | :------------- | :------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
+| **Alpaca-cleaned** | Alpaca 清理版  | 包含 52,000 个指令-响应对的精简版本。                                                                                     | 常用于对资源占用量要求较低的通用指令调优。                                                 |
+| **OpenOrca**       | OpenOrca       | 大规模数据集（约 100 万个示例），专注于**思维链推理 (CoT)**。利用 GPT-4 和 GPT-3.5 生成的“解释轨迹”教导模型逐步解决问题。 | 训练模型具备逐步推理和得出答案的逻辑能力。                                                 |
+| **UltraChat 200k** | UltraChat 200k | 提供 200,000 个对话。                                                                                                     | 多轮对话调优的行业标准。                                                                   |
+| **Dolly-15k**      | Dolly-15k      | 高质量的人工整理数据集。采用 **CC BY-SA 3.0** 许可发布。                                                                  | 与模型生成的数据集不同，它是少数几个适用于纯商业“洁净室”（Clean-room）应用的可行选择之一。 |
+
+Kaggle 数据集也很有价值，因为它们经过预先筛选，适用于特定的预测任务，符合其发布时所参加的 Kaggle 竞赛的规则。即使竞赛结束后，这些数据集仍然可以作为 LLM 的高质量训练集。
+
+### ch5: Synthetic Data
+## Build a DeepSeek Model
+- 苦等一个月,希望能有收获
+### ch1: Introducing DeepSeek
+大多数现代语言学习模型 (LLM) 的核心是一系列相同层的堆叠。每一层都包含两个主要子组件：多头自注意力机制，它允许模型权衡输入中不同词元的重要性；以及前馈神经网络 (NN)，它进一步处理信息。
+
+DeepSeek 的关键架构创新在于用更高效、更强大的替代方案替换了这两个标准子组件。如图所示，标准的多头注意力被 MLA 取代，前馈神经网络被 DeepSeek-MoE 结构取代。
+![示意图](PixPin_2026-12-06_14-10-32.webp)
+除了这些架构上的改变，DeepSeek 还引入了先进的训练和效率提升技术。多标记预测 (MTP)——一种最初由 Meta 研究人员提出并被 DeepSeek 采用的辅助训练技术——提高了学习和推理速度；而 8 位浮点格式 (FP8) 量化则解决了计算效率和资源利用率的问题。
+
+### ch2: 使用KV Cache
 
 
-## Modern Mainframe Development
-### ch1: 为什么要成为大型机开发人员
->克里斯坦森称之为**创新者的窘境**。现有企业通常会投资于现有产品的**可持续性创新**，以维持收入和利润增长。但初创企业则无需顾虑现有产品。它可以承担巨大风险，尝试**颠覆性（革命性）创新**；如果这些创新获得了客户的青睐，其结果对现有企业来说可能是毁灭性的。
-
-通用商业语言 (Common Business Oriented Language,COBOL) 是大型机开发的主要计算机语言,尽管 COBOL 存在一些问题，但它仍然是一种强大的语言。Micro Focus 的一项调查就证明了这一点。约 70% 的受访者表示，他们无意替换或淘汰 COBOL 应用程序。相反，他们更关注使用该语言对现有系统进行现代化改造。
-### ch2: 大型机的世界
-请记住，大型机是 IBM 的一项增长业务，并且很可能对混合云、电子商务乃至金融科技等关键趋势至关重要。自 2010 年以来，已有超过 250 家公司将其工作负载迁移到 IBM Z 系统。
-
-大型机在全球范围内也得到了广泛应用。以下机构都在使用这项技术：
-
-* 全球前 100 强银行中的 92 家；
-* 全球前 10 强保险公司；
-* 全球前 25 强零售商中的 18 家；
-* 财富 500 强企业中的 70%。
-
-大型机的概念源于电信行业。它最初用来描述电话交换机的中央系统，用于连接各种线路。
-
-“大型计算机”（mainframe computer）一词最初用来描述 CPU，CPU 连接着各种外围设备。但后来它也逐渐成为能够处理海量数据的大型计算机系统的代名词。
-
-那么，IBM 大型机的操作系统是什么呢？毫无疑问，多年来它发生了巨大的变化。该操作系统曾有过许多不同的名称，包括 OS/360、MVT、OS/VS2 和 OS/390。
-
-最新版本是 z/OS。这个 64 位平台于 2000 年问世，并经历了多次重大升级。但它仍然保持了向下兼容性，因为其核心功能与最初的 System/360 基本相同。
-
-逻辑分区 (LPAR) 是一种虚拟化形式，它将一台机器划分为多个独立的大型机（基于 1 型虚拟机管理程序）。当前的 z15 系统最多支持 40 个 LPAR。
-
-每个 LPAR 都有自己的操作系统和软件。除了 z/OS 之外，其他操作系统不会知道机器上运行着其他操作系统。每个分区都完全独立。为了实现机器上的无缝运行，z/OS 使用跨内存服务来处理各个 LPAR 的任务。
-
-大型机有以下几个职业:
-*   **系统程序员**
-    *   负责大型机和 z/OS 的工程和管理工作。
-    *   职责包括安装、配置、培训和维护。
-    *   负责硬件和软件的分析和文档编写。
-
-*   **系统管理员**
-    *   根据组织的不同，角色可能与系统程序员基本相同。但在规模较大的公司中，职责会有明显的区别，更加专业化。
-    *   通常花费更多时间协助处理数据和应用程序，而系统程序员则更专注于系统的维护。
-    *   这种职责划分也可能源于安全和审计的重要性（通常不希望任何人拥有对主机某些部分的过多访问权限）。
-    *   可能拥有专长，例如数据库管理员和安全管理员。
-
-*   **应用程序员或设计师**
-    *   负责开发、测试、部署和维护应用程序。
-    *   可能涉及使用 COBOL、PL/I、Java、C 或 C++ 等语言。
-    *   程序规范通常由业务分析师或经理制定。
-
-*   **系统操作员**
-    *   负责监控主机的运行。
-    *   如果出现问题，可以采取措施（例如，停止并重启系统）或通知相关人员。
-
-*   **生产控制分析师**
-    *   负责管理批量工作负载，确保生产过程中不会出现错误。
-
-*   **供应商支持**
-    *   通常意味着联系 IBM 寻求帮助。
-    *   公司拥有悠久的卓越支持历史。
-
-### ch3: 开发环境
 ## CSNOTE选读
 一开始以为是普通的八股文合集,后来发现基本每个知识点都能引用到权威的资料,换句话说,这其实是精华总结.
 
@@ -22234,3 +22317,71 @@ JWT 规范引入了一系列标准声明。该规范保留了这些声明的名�
 
 ### 总结
 目前还不太适合我.
+## Modern Mainframe Development
+### ch1: 为什么要成为大型机开发人员
+>克里斯坦森称之为**创新者的窘境**。现有企业通常会投资于现有产品的**可持续性创新**，以维持收入和利润增长。但初创企业则无需顾虑现有产品。它可以承担巨大风险，尝试**颠覆性（革命性）创新**；如果这些创新获得了客户的青睐，其结果对现有企业来说可能是毁灭性的。
+
+通用商业语言 (Common Business Oriented Language,COBOL) 是大型机开发的主要计算机语言,尽管 COBOL 存在一些问题，但它仍然是一种强大的语言。Micro Focus 的一项调查就证明了这一点。约 70% 的受访者表示，他们无意替换或淘汰 COBOL 应用程序。相反，他们更关注使用该语言对现有系统进行现代化改造。
+### ch2: 大型机的世界
+请记住，大型机是 IBM 的一项增长业务，并且很可能对混合云、电子商务乃至金融科技等关键趋势至关重要。自 2010 年以来，已有超过 250 家公司将其工作负载迁移到 IBM Z 系统。
+
+大型机在全球范围内也得到了广泛应用。以下机构都在使用这项技术：
+
+* 全球前 100 强银行中的 92 家；
+* 全球前 10 强保险公司；
+* 全球前 25 强零售商中的 18 家；
+* 财富 500 强企业中的 70%。
+
+大型机的概念源于电信行业。它最初用来描述电话交换机的中央系统，用于连接各种线路。
+
+“大型计算机”（mainframe computer）一词最初用来描述 CPU，CPU 连接着各种外围设备。但后来它也逐渐成为能够处理海量数据的大型计算机系统的代名词。
+
+那么，IBM 大型机的操作系统是什么呢？毫无疑问，多年来它发生了巨大的变化。该操作系统曾有过许多不同的名称，包括 OS/360、MVT、OS/VS2 和 OS/390。
+
+最新版本是 z/OS。这个 64 位平台于 2000 年问世，并经历了多次重大升级。但它仍然保持了向下兼容性，因为其核心功能与最初的 System/360 基本相同。
+
+逻辑分区 (LPAR) 是一种虚拟化形式，它将一台机器划分为多个独立的大型机（基于 1 型虚拟机管理程序）。当前的 z15 系统最多支持 40 个 LPAR。
+
+每个 LPAR 都有自己的操作系统和软件。除了 z/OS 之外，其他操作系统不会知道机器上运行着其他操作系统。每个分区都完全独立。为了实现机器上的无缝运行，z/OS 使用跨内存服务来处理各个 LPAR 的任务。
+
+大型机有以下几个职业:
+*   **系统程序员**
+    *   负责大型机和 z/OS 的工程和管理工作。
+    *   职责包括安装、配置、培训和维护。
+    *   负责硬件和软件的分析和文档编写。
+
+*   **系统管理员**
+    *   根据组织的不同，角色可能与系统程序员基本相同。但在规模较大的公司中，职责会有明显的区别，更加专业化。
+    *   通常花费更多时间协助处理数据和应用程序，而系统程序员则更专注于系统的维护。
+    *   这种职责划分也可能源于安全和审计的重要性（通常不希望任何人拥有对主机某些部分的过多访问权限）。
+    *   可能拥有专长，例如数据库管理员和安全管理员。
+
+*   **应用程序员或设计师**
+    *   负责开发、测试、部署和维护应用程序。
+    *   可能涉及使用 COBOL、PL/I、Java、C 或 C++ 等语言。
+    *   程序规范通常由业务分析师或经理制定。
+
+*   **系统操作员**
+    *   负责监控主机的运行。
+    *   如果出现问题，可以采取措施（例如，停止并重启系统）或通知相关人员。
+
+*   **生产控制分析师**
+    *   负责管理批量工作负载，确保生产过程中不会出现错误。
+
+*   **供应商支持**
+    *   通常意味着联系 IBM 寻求帮助。
+    *   公司拥有悠久的卓越支持历史。
+
+### ch3: 开发环境
+讲了终端使用Z/OS和VSCode远程连接
+### ch4: COBOL
+*   每天执行的 COBOL 交易量是 Google 搜索量的 200 倍。
+*   目前有超过 2200 亿行代码在运行，约占全球代码总量的 80%。
+*   每年大约新编写 15 亿行 COBOL 代码。
+
+COBOL代码的格式非常的规整,这是为了适应穿孔卡片电脑的时代:
+![示意图](PixPin_2026-12-05_18-26-58.webp)
+### 总结
+前面几章值得一看,能够明白大型机的用途和开发方法,后面的话就没什么东东了,
+
+
