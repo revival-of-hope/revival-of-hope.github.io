@@ -523,6 +523,7 @@ React Native由Facebook于15年发布的多平台(除了Linux)打包框架.
 ##### Flutter
 支持全平台,但需要专门学习dart语言,实际上是一个更难用的Javascript
 
+## 压缩算法
 
 ## 个人实践
 ### 个人项目部署

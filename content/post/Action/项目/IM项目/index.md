@@ -2761,6 +2761,7 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ```
 然后再实现router层的签发...
 #### ADR: 系统学习用户认证
-发现我在用户认证上的概念完全不清晰,所以打算系统学习一遍
+- (11/30): 发现我在用户认证上的概念完全不清晰,所以打算系统学习一遍
+ 
 
 

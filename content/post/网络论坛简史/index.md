@@ -153,14 +153,6 @@ draft: true
 
 \- **中国**
 
-- **中国大陆**
-  - [魏英杰的博客：《我的论坛生涯》](https://weiyingjie.blog.caixin.com/archives/42943?utm_source=chatgpt.com)
-    - 早期网民的亲历者回忆，涉及1999年以后的天涯、强国论坛、榕树下、关天茶舍、世纪沙龙等文学及公共讨论社区。
-
-      [image](https://www.google.com/s2/favicons?domain=https://weiyingjie.blog.caixin.com\&sz=32)
-
-      weiyingjie.blog.caixin.com
-
 
 - **中国台湾**
   - [文字邊境・換日線：《搭上時光機，從2000年前後看台灣網路社交活動》](https://www.sun-line.idv.tw/blog/?p=4731\&utm_source=chatgpt.com)
@@ -207,5 +199,7 @@ draft: true
 ## 资料走读
 ### 中国
 #### 访谈类
-1. [我的论坛生涯](https://chinadigitaltimes.net/chinese/239334.html)
+1. [台湾论坛](https://www.sun-line.idv.tw/blog/?p=4731%5C&utm_source=chatgpt.com)
+
+
 

@@ -830,3 +830,763 @@ def llm_loop(model: Model, messages: ResponseInputParam) -> None:
 可以看到,思路很简单,但实现起来还是很麻烦的,考虑到后面还有更多的工具,我们先实现一个工具基类.
 
 ### 工具基类
+**base.py**
+```py
+from abc import ABC, abstractmethod
+from typing import Generic, TypeVar
+
+from pydantic import BaseModel, ConfigDict
+from openai.types.responses import FunctionToolParam
+
+P = TypeVar("P", bound=BaseModel)
+
+
+class ToolParams(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+
+class BaseTool(ABC, Generic[P]):
+    name: str
+    description: str
+    params_model: type[P]
+
+    def param_build(self) -> FunctionToolParam:
+        return {
+            "type": "function",
+            "name": self.name,
+            "description": self.description,
+            "parameters": self.params_model.model_json_schema(),
+            "strict": True,
+        }
+
+    def run(self, arguments: str) -> str:
+        params = self.params_model.model_validate_json(arguments)
+        return self.execute(params)
+
+    @abstractmethod
+    def execute(self, params: P) -> str: ...
+```
+相当简洁有力,例如,我们原来的ddgs可以这么处理:
+```py
+import json
+from ddgs import DDGS
+from pydantic import Field
+from tools.base import BaseTool, ToolParams
+
+
+class DDGSSearchParams(ToolParams):
+    query: str = Field(
+        description="The search query.",
+        min_length=1,
+    )
+    max_results: int = Field(
+        description="Number of search results to return.",
+        ge=1,
+        le=20,
+    )
+
+
+class DDGSSearchTool(BaseTool[DDGSSearchParams]):
+    name = "ddgs_search"
+
+    description = (
+        "Search the internet for relevant information. "
+        "Returns search result titles, URLs and snippets."
+    )
+
+    params_model = DDGSSearchParams
+
+    def execute(self, params: DDGSSearchParams) -> str:
+        results = DDGS(timeout=10).text(
+            query=params.query,
+            max_results=params.max_results,
+        )
+
+        return json.dumps(results, ensure_ascii=False)
+```
+
+一个问题在于,如果要注册工具类,我们仍然要一个个去注册,并且在调用时用match逐个匹配,所以我们还需要新建一个仓库类:
+
+**registry.py**
+```py
+import json
+from typing import Any
+
+from openai.types.responses import ToolParam
+
+from tools.base import BaseTool
+from tools.search import DDGSSearchTool
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, BaseTool[Any]] = {}
+
+    @classmethod
+    def default(cls) -> "ToolRegistry":
+        registry = cls()
+        registry.register(DDGSSearchTool())
+        return registry
+
+    def register(self, tool: BaseTool[Any]) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"Duplicate tool: {tool.name}")
+
+        self._tools[tool.name] = tool
+
+    def get(self, name: str) -> BaseTool[Any]:
+        if name not in self._tools:
+            raise ValueError(f"Unknown tool: {name}")
+
+        return self._tools[name]
+
+    def param_build(self) -> list[ToolParam]:
+        return [tool.param_build() for tool in self._tools.values()]
+
+    def run(self, name: str, arguments: str) -> str:
+        try:
+            tool = self.get(name)
+            return tool.run(arguments)
+
+        except Exception as e:
+            return json.dumps(
+                {
+                    "error": type(e).__name__,
+                    "message": str(e),
+                },
+                ensure_ascii=False,
+            )
+```
+之所以不在初始化时就注册工具,是因为考虑到注册和工具仓库初始化应该是完全分离的,所以单独建一个默认方法,后面也好扩展.
+
+那么,我们只需要对原来的Model类稍作修改,就能实现自动的工具注册:
+```py
+from enum import StrEnum
+from openai import OpenAI, Stream
+from openai.types import ReasoningEffort
+from openai.types.responses import (
+    ResponseInputParam,
+    ResponseStreamEvent,
+    ToolParam,
+)
+
+from tools.registry import ToolRegistry
+
+
+class MessageRole(StrEnum):
+    # SYSTEM = "system"
+    USER = "user"
+    ASSISTANT = "assistant"
+    TOOL = "tool"
+
+
+class Model:
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        url: str,
+        model_name: str,
+        instructions: str,
+        effort: ReasoningEffort = "none",
+        registry: ToolRegistry | None = None,
+    ):
+        self.client = OpenAI(
+            api_key=api_key,
+            base_url=url,
+        )
+        self.model_name = model_name
+        self.instructions = instructions
+        self.effort: ReasoningEffort = effort
+        self.registry = registry if registry else ToolRegistry.default()
+
+    def __call__(
+        self,
+        input: ResponseInputParam,
+    ) -> Stream[ResponseStreamEvent]:
+
+        return self.client.responses.create(
+            model=self.model_name,
+            instructions=self.instructions,
+            input=input,
+            stream=True,
+            reasoning={"effort": self.effort},
+            tools=self.registry.param_build(),
+            tool_choice="auto",
+        )
+
+```
+而在最终的循环中,我们的处理方法也是相当之简单:
+```py
+# 提取工具调用
+        function_calls = [
+            item for item in response.output if item.type == "function_call"
+        ]
+
+        if not function_calls:
+            return
+
+        # 执行工具并保存结果
+        for call in function_calls:
+            print(f"[Tool] {call.name}")
+            print(f"[Arguments] {call.arguments}")
+
+            output = model.registry.run(
+                name=call.name,
+                arguments=call.arguments,
+            )
+
+            messages.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": output,
+                }
+            )
+```
+
+从此以后,我们新建工具的话只要继承基类后,在仓库中注册,就能自动被llm识别了.
+
+### 优化架构
+非常非常明显的是,即便拆成了两个循环,mini_loop仍然不具备什么可读性,所以,我们需要将每个部分尽可能地拆分成独立的函数:
+
+1. Model独立初始化在main.py中:
+
+```py
+model = Model(
+    api_key=settings.llm_api_key,
+    url=settings.llm_base_url,
+    model_name=settings.llm_model,
+    effort=settings.effort,
+    instructions="You are a helpful assistant.",
+)
+```
+
+2. 流式相应单独成函数:
+
+```py
+from openai.types.responses import Response, ResponseInputParam
+
+from models.llmmodel import Model
+from models.exceptions import ResponseFailed, ResponseIncomplete
+
+
+def stream_response(
+    model: Model,
+    messages: ResponseInputParam,
+) -> Response:
+    print("Thinking: ", end="", flush=True)
+
+    with model(messages) as stream:
+        for event in stream:
+            match event.type:
+                case "response.reasoning_text.delta" | "response.output_text.delta":
+                    print(event.delta, end="", flush=True)
+
+                case "response.reasoning_text.done":
+                    print("\nAssistant: ", end="", flush=True)
+
+                case "response.completed":
+                    print()
+                    return event.response
+
+                case "response.incomplete":
+                    details = event.response.incomplete_details
+                    raise ResponseIncomplete(
+                        details.reason or "unknown" if details else "unknown"
+                    )
+
+                case "response.failed":
+                    error = event.response.error
+                    raise ResponseFailed(
+                        error.code if error else "unknown",
+                        error.message if error else "unknown",
+                    )
+
+    raise ResponseFailed(
+        "stream_interrupted",
+        "Stream ended without a completed response.",
+    )
+```
+
+3. 循环和工具调用也改成函数:
+
+```py
+from openai.types.responses import (
+    ResponseInputParam,
+    ResponseFunctionToolCall,
+)
+
+from models.llmmodel import Model
+from models.exceptions import ResponseFailed
+from agent.stream import stream_response
+
+
+def execute_tool(
+    model: Model,
+    call: ResponseFunctionToolCall,
+) -> str:
+    print(f"[Tool] {call.name}")
+    print(f"[Arguments] {call.arguments}")
+
+    return model.registry.run(
+        name=call.name,
+        arguments=call.arguments,
+    )
+
+
+def llm_loop(
+    model: Model,
+    messages: ResponseInputParam,
+    max_rounds: int = 5,
+) -> None:
+    for _ in range(max_rounds):
+        response = stream_response(model, messages)
+
+        messages.extend(
+            item.model_dump(mode="json", exclude_none=True) for item in response.output  # type: ignore
+        )
+
+        calls = [item for item in response.output if item.type == "function_call"]
+
+        if not calls:
+            return
+
+        for call in calls:
+            messages.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": call.call_id,
+                    "output": execute_tool(model, call),
+                }
+            )
+
+    raise ResponseFailed(
+        "max_rounds",
+        "Maximum model rounds exceeded",
+    )
+```
+
+4. 最终的用户循环:
+
+```py
+from openai import APIError, AuthenticationError, BadRequestError
+from openai.types.responses import ResponseInputParam
+
+from models.exceptions import ResponseFailed, ResponseIncomplete
+from models.llmmodel import Model
+from agent.loop import llm_loop
+from config import settings
+
+
+def conversation_loop(model: Model) -> None:
+    messages: ResponseInputParam = []
+
+    while True:
+        user_input = input("User: ")
+
+        if user_input == "q":
+            break
+
+        messages.append(
+            {
+                "role": "user",
+                "content": user_input,
+            }
+        )
+
+        try:
+            llm_loop(model, messages)
+
+        except (ResponseIncomplete, ResponseFailed) as e:
+            print(f"Response error: {e}")
+
+        except AuthenticationError:
+            print("API Key Error: Invalid API key")
+
+        except BadRequestError as e:
+            print(f"Invalid request: {e.message}")
+
+        except APIError as e:
+            print(f"API error: {e.message}")
+
+
+def main() -> None:
+    model = Model(
+        api_key=settings.llm_api_key,
+        url=settings.llm_base_url,
+        model_name=settings.llm_model,
+        effort=settings.effort,
+        instructions="You are a helpful assistant.",
+    )
+
+    try:
+        conversation_loop(model)
+    finally:
+        model.client.close()
+
+
+if __name__ == "__main__":
+    main()
+
+```
+
+就可读性上来看,确实是一个天上一个地下.
+### 进一步重构
+可以看到,messages变量和models变量都存在多层传递的问题,这时候,就很适合将所有这些函数整合成一个类了:
+```py
+from openai.types.responses import (
+    Response,
+    ResponseInputParam,
+    ResponseFunctionToolCall,
+)
+
+from models.llmmodel import Model
+from models.exceptions import ResponseFailed, ResponseIncomplete
+
+
+class Agent:
+    def __init__(
+        self,
+        model: Model,
+        max_rounds: int = 5,
+    ) -> None:
+        self.model = model
+        self.max_rounds = max_rounds
+        self.messages: ResponseInputParam = []
+
+    def chat(self, user_input: str) -> None:
+        self.messages.append(
+            {
+                "role": "user",
+                "content": user_input,
+            }
+        )
+        self.run()
+
+    def run(self) -> None:
+        for _ in range(self.max_rounds):
+            response = self.stream_response()
+
+            self.messages.extend(
+                item.model_dump(
+                    mode="json",
+                    exclude_none=True,
+                )  # type: ignore
+                for item in response.output
+            )
+
+            calls = [item for item in response.output if item.type == "function_call"]
+
+            if not calls:
+                return
+
+            for call in calls:
+                self.messages.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call.call_id,
+                        "output": self.execute_tool(call),
+                    }
+                )
+
+        raise ResponseFailed(
+            "max_rounds",
+            "Maximum model rounds exceeded",
+        )
+
+    def stream_response(self) -> Response:
+        print("Thinking: ", end="", flush=True)
+
+        with self.model(self.messages) as stream:
+            for event in stream:
+                match event.type:
+                    case "response.reasoning_text.delta" | "response.output_text.delta":
+                        print(event.delta, end="", flush=True)
+
+                    case "response.reasoning_text.done":
+                        print("\nAssistant: ", end="", flush=True)
+
+                    case "response.completed":
+                        print("\n")
+                        return event.response
+
+                    case "response.incomplete":
+                        details = event.response.incomplete_details
+
+                        raise ResponseIncomplete(
+                            details.reason or "unknown" if details else "unknown"
+                        )
+
+                    case "response.failed":
+                        error = event.response.error
+
+                        raise ResponseFailed(
+                            error.code if error else "unknown",
+                            error.message if error else "unknown",
+                        )
+
+        raise ResponseFailed(
+            "stream_interrupted",
+            "Stream ended without a completed response.",
+        )
+
+    def execute_tool(self, call: ResponseFunctionToolCall) -> str:
+        print(f"[Tool] {call.name}")
+        print(f"[Arguments] {call.arguments}")
+
+        return self.model.registry.run(
+            name=call.name,
+            arguments=call.arguments,
+        )
+
+    def close(self) -> None:
+        self.model.client.close()
+```
+## ch4: 文本处理接入
+### pathlib和txt读写
+不积跬步无以至千里,所以我们遵循最小化改动的原则,先尝试完整实现txt文件的读写:
+
+![示意图](PixPin_2026-12-07_14-22-21.webp)
+
+
+这需要我们用到pathlib库,它的基本操作如下:
+```py
+from pathlib import Path
+
+path = Path("example.txt")
+
+content = path.read_text(encoding="utf-8")
+print(content)
+# ---
+path = Path("example.txt")
+
+path.write_text(
+    "Hello, World!\nHello, Agent!",
+    encoding="utf-8",
+)
+```
+问题在于,write_text会直接覆盖原文件(大多数harness情形下,这并没有什么问题,但日志却必须要采用追加读写,不然数据量会很恐怖),所以我们还需要使用`path.open`方法.
+
+```py
+with path.open("a", encoding="utf-8") as f:
+    f.write("\nNew content")
+```
+
+创建目录:
+```py
+path = Path("workspace/docs/example.txt")
+
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text("Hello", encoding="utf-8")
+```
+#### 实现读取
+```py
+from pathlib import Path
+from pydantic import Field
+from tools.base import BaseTool, ToolParams
+
+
+class TXTReadParams(ToolParams):
+    path: str = Field(description="Path to the TXT file.")
+
+
+class TXTReadTool(BaseTool[TXTReadParams]):
+    name = "txt_read"
+    description = "Read the contents of a TXT file."
+    params_model = TXTReadParams
+
+    def execute(self, params: TXTReadParams) -> str:
+        path = Path(params.path)
+        return path.read_text(encoding="utf-8")
+```
+
+注册后,在根文件夹下新建一个test.txt,结果如下:
+```bash
+User: 读取该目录下的test.txt,告诉我文件内容
+Thinking: The user wants me to read test.txt in the current directory. I need to know the path. Let me try reading it. The path is likely "./test.txt" or "test.txt".
+Assistant: 
+
+[Tool] txt_read
+[Arguments] {"path": "test.txt"}
+Thinking: 文件 `test.txt` 的内容是：
+
+<!-- ```
+Hello,World!
+``` -->
+
+```
+可以看到,现在的llm是相当聪明的,能够自主注入所需的参数,并且不会胡乱进行不必要的读取.
+
+#### 实现写入
+```py
+class TXTWriteParams(ToolParams):
+    path: str = Field(description="Path to the TXT file.")
+    content: str = Field(description="Content to write into the TXT file.")
+    mode: Literal["w", "a"] = Field(description="'w' to overwrite, 'a' to append.")
+
+
+class TXTWriteTool(BaseTool[TXTWriteParams]):
+    name = "txt_write"
+    description = "Write or append content to a TXT file."
+    params_model = TXTWriteParams
+
+    def execute(self, params: TXTWriteParams) -> str:
+        path = Path(params.path)
+
+        with path.open(mode=params.mode, encoding="utf-8") as f:
+            count = f.write(params.content)
+
+        return f"Successfully wrote {count} characters to {params.path}."
+```
+
+测试一下:
+```bash
+User: read the test.txt
+Thinking: The user wants me to read the test.txt file.
+Assistant: 
+
+[Tool] txt_read
+[Arguments] {"path": "test.txt"}
+Thinking: The file `test.txt` contains:
+
+<!-- ```
+Hello,World!
+``` -->
+
+Is there anything else you'd like me to do with it?
+
+User: 追加一行中文版本的
+Thinking: The user wants me to append a Chinese version of the line. The original is "Hello,World!". A Chinese version could be "你好，世界！". Let me append it.
+Assistant: 
+
+[Tool] txt_write
+[Arguments] {"path": "test.txt", "content": "\n你好，世界！", "mode": "a"}
+Thinking: Let me verify by reading the file.
+Assistant: 已追加中文版本。让我确认一下文件内容：
+
+[Tool] txt_read
+[Arguments] {"path": "test.txt"}
+Thinking: 已完成！`test.txt` 现在的内容是：
+
+<!-- ```
+Hello,World!
+你好，世界！
+``` -->
+
+在原来的一行英文 "Hello,World!" 后面追加了对应的中文版本 "你好，世界！"。
+```
+
+deepseek的训练做的还是不错的,在追加之后,还会再自动调用读取命令检查追加的效果.
+
+覆盖写入也成功实现:
+```txt
+User: 覆盖为日语版本的
+Thinking: The user wants to overwrite the file with a Japanese version. Let me write "こんにちは、世界！" to the file, overwriting it.
+Assistant: 
+
+[Tool] txt_write
+[Arguments] {"content": "こんにちは、世界！", "mode": "w", "path": "test.txt"}
+Thinking: Let me verify.
+Assistant: 已覆盖为日语版本。确认一下文件内容：
+
+[Tool] txt_read
+[Arguments] {"path": "test.txt"}
+Thinking: 已完成覆盖！`test.txt` 现在的内容是：
+
+<!-- ```
+こんにちは、世界！
+``` -->
+
+原来的英文和中文内容已被替换为日语版本的 "こんにちは、世界！"。
+```
+
+自然,文件不存在等异常还未考量进去,但现在我们先考虑一下成功读写txt后我们能做什么.
+### 扩展txt为text
+事实上,绝大部分文件都只是一个纯文本文件(text文件)而已,能够处理txt文件,我们就可以处理所有的文本文件,从而极大扩展了harness的能力边界:
+
+| 类别       | 文件后缀                                              | 用途                         |
+| :--------- | :---------------------------------------------------- | :--------------------------- |
+| 普通文本   | `.txt`                                                | 文本记录                     |
+| 文档       | `.md`、`.rst`、`.tex`、`.org`                         | Markdown、学术写作、技术文档 |
+| 编程语言   | `.py`、`.java`、`.c`、`.cpp`、`.go`、`.rs`            | 源代码                       |
+| 前端开发   | `.html`、`.css`、`.js`、`.ts`、`.vue`、`.jsx`、`.tsx` | 前端项目开发                 |
+| 结构化数据 | `.json`、`.xml`、`.csv`、`.tsv`、`.jsonl`             | 数据交换与存储               |
+| 配置文件   | `.yaml`、`.yml`、`.toml`、`.ini`、`.conf`、`.cfg`     | 软件配置                     |
+| 环境配置   | `.env`、`.properties`                                 | 环境变量与应用配置           |
+| Shell 脚本 | `.sh`、`.bat`、`.ps1`                                 | 自动化脚本                   |
+| 数据库脚本 | `.sql`                                                | SQL 查询与数据库迁移         |
+| 容器配置   | `Dockerfile`、`docker-compose.yml`                    | 容器构建与部署               |
+| 构建配置   | `Makefile`、`CMakeLists.txt`                          | 项目构建                     |
+| Git 配置   | `.gitignore`、`.gitattributes`                        | 版本控制                     |
+| 日志文件   | `.log`                                                | 日志分析                     |
+
+>换句话说,我们现在就能直接让llm去操作任何一个本地的代码库了.
+
+问题在于,单纯的读写是很容易漏掉信息的,特别是模型能力不强,而代码数量又特别大的情况下.因此,我们之后有必要引入专门的文件处理库如json,pandas,pyyaml库.
+
+不过,目前这样读写就足够了,我们的首要目的是优化完善通用的文件系统能力,而不是接入新的文件格式.
+
+既然如此,我们就可以修改原来的类名,改为TextRead和TextWrite:
+```py
+from pathlib import Path
+from typing import Literal
+from pydantic import Field
+from tools.base import BaseTool, ToolParams
+
+
+class TextReadParams(ToolParams):
+    path: str = Field(description="Path to the Text file.")
+
+
+class TextReadTool(BaseTool[TextReadParams]):
+    name = "text_read"
+    description = "Read the contents of a Text file."
+    params_model = TextReadParams
+
+    def execute(self, params: TextReadParams) -> str:
+        path = Path(params.path)
+        return path.read_text(encoding="utf-8")
+
+
+class TextWriteParams(ToolParams):
+    path: str = Field(description="Path to the Text file.")
+    content: str = Field(description="Content to write into the Text file.")
+    mode: Literal["w", "a"] = Field(description="'w' to overwrite, 'a' to append.")
+
+
+class TextWriteTool(BaseTool[TextWriteParams]):
+    name = "text_write"
+    description = "Write or append content to a Text file."
+    params_model = TextWriteParams
+
+    def execute(self, params: TextWriteParams) -> str:
+        path = Path(params.path)
+
+        with path.open(mode=params.mode, encoding="utf-8") as f:
+            count = f.write(params.content)
+
+        return f"Successfully wrote {count} characters to {params.path}."
+```
+
+
+
+
+### 工具自动发现
+由于我很喜欢偷懒,一个个加工具实在太麻烦了:
+```py
+    @classmethod
+    def default(cls) -> "ToolRegistry":
+        registry = cls()
+        registry.register(DDGSSearchTool())
+        registry.register(TextReadTool())
+        registry.register(TextWriteTool())
+        return registry
+```
+
+所以,我们尝试引入一下工具的自动发现和注册功能:
+
