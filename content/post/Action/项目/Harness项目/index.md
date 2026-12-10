@@ -1589,4 +1589,423 @@ class TextWriteTool(BaseTool[TextWriteParams]):
 ```
 
 所以,我们尝试引入一下工具的自动发现和注册功能:
+```py
+@classmethod
+    def default(cls) -> "ToolRegistry":
+        registry = cls()
+        registry.discover("tools")
+        return registry
+
+    def discover(self, package_name: str) -> None:
+        package = importlib.import_module(package_name)
+
+        for module_info in pkgutil.walk_packages(
+            package.__path__,
+            prefix=f"{package.__name__}.",
+        ):
+            module = importlib.import_module(module_info.name)
+
+            for _, obj in inspect.getmembers(module, inspect.isclass):
+                if (
+                    issubclass(obj, BaseTool)
+                    and obj is not BaseTool
+                    and not inspect.isabstract(obj)
+                    and obj.__module__ == module.__name__
+                ):
+                    self.register(obj())
+```
+简单来说,discover会遍历我的继承了BaseTool的工具类,并将其注册到registry中.
+### 完善文本处理
+首先,我们需要支持harness创建文件,如果文件已经存在,则抛出异常,这可以通过`x`模式实现:
+```py
+class TextWriteTool(BaseTool[TextWriteParams]):
+    name = "text_write"
+    description = (
+        "Create, overwrite or append content to a plain text file. "
+        "Supports source code, Markdown, JSON, YAML and other text formats."
+    )
+    params_model = TextWriteParams
+```
+
+其次,我们需要支持按行读取,毕竟读入整个文件还是太耗token了:
+```py
+class TextReadParams(ToolParams):
+    path: str = Field(description="Path to the text file.")
+    start_line: int | None = Field(
+        ge=1, description="First line to read, inclusive. Null means line 1."
+    )
+    end_line: int | None = Field(
+        ge=1, description="Last line to read, inclusive. Null means EOF."
+    )
+
+
+class TextReadTool(BaseTool[TextReadParams]):
+    name = "text_read"
+    description = (
+        "Read all or part of a plain text file, "
+        "including source code, Markdown, JSON, "
+        "YAML, CSV and configuration files."
+    )
+    params_model = TextReadParams
+
+    def execute(self, params: TextReadParams) -> str:
+        path = Path(params.path)
+
+        start = params.start_line or 1
+        end = params.end_line
+
+        if end is not None and end < start:
+            raise ValueError("end_line must be greater than or equal to start_line.")
+
+        with path.open("r", encoding="utf-8") as f:
+            return "".join(islice(f, start - 1, end))
+```
+### 测试
+指令:
+```bash
+帮我分析钟离假死的宏大叙事,并保存到根目录,用mermaid图美观呈现图表
+```
+
+
+![示意图](PixPin_2026-12-08_21-52-12.webp)
+
+尽管产出了文件,但一个非常非常严重的问题是,它第一次写在了F盘的根目录,直到我后面指出,它才能明白这是一个错误,应该写在工作目录的根目录.
+
+不过,这个问题,就让我们在下一章解决吧.
+
+## ch5: 环境感知
+上一章的遗留问题是,LLM并不知道当前的工作目录是什么,所以才会通过盘符绝对路径或者相对路径来试探.
+
+因此,我们需要引入工作区(workspace)这个概念,让文件读写都被约束在特定的目录下.
+
+>事实上,除了文件读写外,删除文件,下载文件等危险的操作都应该用工作区约束起来,最起码要保证llm不能污染其他的目录.
+### 工作区实现
+首先,在根目录创建一个Workspace类,这个类负责确定根目录,并将相对路径转换为绝对路径.
+
+接着,我们对文件工具单独建立一个FileTool基类:
+```py
+class FileTool(BaseTool[P]):
+    def __init__(self, workspace: Workspace) -> None:
+        self.workspace = workspace
+```
+并在执行文件操作时,通过工作区来约束文件路径:
+```py
+def execute(self, params: TextReadParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        start = params.start_line or 1
+        end = params.end_line
+
+        if end is not None and end < start:
+            raise ValueError("end_line must be greater than or equal to start_line.")
+
+        with path.open("r", encoding="utf-8") as f:
+            return "".join(islice(f, start - 1, end))
+```
+自然,Path参数的描述也要改成:`File path relative to the workspace root.`.
+
+
+接着处理Registry,确保自动发现还能生效:
+```py
+class ToolRegistry:
+    def __init__(self, workspace: Workspace) -> None:
+        self.workspace = workspace
+        self._tools: dict[str, BaseTool[Any]] = {}
+
+    @classmethod
+    def default(cls, workspace: Workspace) -> "ToolRegistry":
+        registry = cls(workspace)
+        registry.discover("tools")
+        return registry
+
+    def discover(self, package_name: str) -> None:
+        package = importlib.import_module(package_name)
+
+        for module_info in pkgutil.walk_packages(
+            package.__path__,
+            prefix=f"{package.__name__}.",
+        ):
+            module = importlib.import_module(module_info.name)
+
+            for _, obj in inspect.getmembers(module, inspect.isclass):
+                if (
+                    issubclass(obj, BaseTool)
+                    and obj not in (BaseTool, FileTool)
+                    and not inspect.isabstract(obj)
+                    and obj.__module__ == module.__name__
+                ):
+                    if issubclass(obj, FileTool):
+                        self.register(obj(self.workspace))
+                    else:
+                        self.register(obj())
+```
+
+并在Model初始化时,统一通过Path.cwd()注入工作目录:
+```py
+self.registry = (
+            registry if registry else ToolRegistry.default(Workspace(Path.cwd()))
+        )
+```
+### 测试
+指令:
+```bash
+分析一下这个项目
+```
+
+非常非常令人震惊的地方在于,即便我没有给文件搜索和文件列举工具,llm依然能够自己想办法找到所有的文件:
+
+![示意图](PixPin_2026-12-08_22-28-34.webp)
+
+方法吗,就是尝试先读`main.py`,再通过import路径层层读取,然后配置文件都是靠大量试错猜出来的.
+
+所以,tree工具和文件搜索工具也是相当有必要交给llm的.
+### list工具
+```py
+from pydantic import Field
+
+from tools.base import ToolParams
+from tools.files.base import FileTool
+
+
+class FileListParams(ToolParams):
+    path: str = Field(
+        description="Directory path relative to the workspace. "
+        "Use '.' to list the workspace root."
+    )
+
+
+class FileListTool(FileTool[FileListParams]):
+    name = "file_list"
+    description = "List files and directories within a specified directory."
+    params_model = FileListParams
+
+    def execute(self, params: FileListParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        if not path.is_dir():
+            raise NotADirectoryError(path)
+
+        result: list[str] = []
+
+        for entry in path.iterdir():
+            if entry.is_dir():
+                result.append(f"[DIR] {entry.name}")
+            else:
+                result.append(f"[FILE] {entry.name}")
+
+        if not result:
+            return "Empty directory."
+
+        return "\n".join(result)
+```
+如果使用`tree`,`ls`等工具的话,那么就要额外引入终端执行功能,而用python的话就可以直接跨平台了,省了不少功夫.
+### 搜索工具
+搜索工具分为`grep`和`glob`.同样可以只用python实现:
+```py
+from fnmatch import fnmatchcase
+from pydantic import Field
+from tools.base import ToolParams
+from tools.files.base import FileTool
+
+
+class GlobParams(ToolParams):
+    path: str = Field(description="Directory to search, relative to the workspace.")
+    pattern: str = Field(description="Filename pattern, such as '*.py'.")
+
+
+class GlobTool(FileTool[GlobParams]):
+    name = "glob"
+    description = "Recursively search for files by filename pattern."
+    params_model = GlobParams
+
+    def execute(self, params: GlobParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        if not path.is_dir():
+            raise NotADirectoryError(path)
+
+        result: list[str] = []
+
+        for file in path.rglob("*"):
+            if not file.is_file():
+                continue
+
+            if not file.resolve().is_relative_to(self.workspace.root):
+                continue
+
+            if fnmatchcase(file.name, params.pattern):
+                relative_path = file.relative_to(self.workspace.root)
+                result.append(relative_path.as_posix())
+
+        if not result:
+            return "No matching files found."
+
+        return "\n".join(result)
+
+
+class GrepParams(ToolParams):
+    path: str = Field(description="Directory to search, relative to the workspace.")
+    query: str = Field(min_length=1, description="Text to search for.")
+    pattern: str = Field(description="Filename pattern, such as '*.py' or '*'.")
+
+
+class GrepTool(FileTool[GrepParams]):
+    name = "grep"
+    description = "Recursively search for text within files."
+    params_model = GrepParams
+
+    def execute(self, params: GrepParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        if not path.is_dir():
+            raise NotADirectoryError(path)
+
+        result: list[str] = []
+
+        for file in path.rglob("*"):
+            if not file.is_file():
+                continue
+
+            if not file.resolve().is_relative_to(self.workspace.root):
+                continue
+
+            if not fnmatchcase(file.name, params.pattern):
+                continue
+
+            relative_path = file.relative_to(self.workspace.root)
+
+            try:
+                with file.open("r", encoding="utf-8") as f:
+                    for line_number, line in enumerate(f, start=1):
+                        if params.query in line:
+                            result.append(
+                                f"{relative_path.as_posix()}:"
+                                f"{line_number}: {line.rstrip()}"
+                            )
+
+            except UnicodeDecodeError, OSError:
+                continue
+
+        if not result:
+            return "No matching content found."
+
+        return "\n".join(result)
+```
+### 删除工具
+```py
+from pydantic import Field
+
+from tools.base import ToolParams
+from tools.files.base import FileTool
+
+
+class FileDeleteParams(ToolParams):
+    path: str = Field(
+        description="Path to the file to delete, relative to the workspace."
+    )
+
+
+class FileDeleteTool(FileTool[FileDeleteParams]):
+    name = "file_delete"
+    description = "Delete a specified file within the workspace."
+    params_model = FileDeleteParams
+
+    def execute(self, params: FileDeleteParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        if path == self.workspace.root:
+            raise PermissionError("Cannot delete the workspace root.")
+
+        if not path.exists():
+            raise FileNotFoundError(path)
+
+        if path.is_file():
+            path.unlink()
+
+        elif path.is_dir():
+            path.rmdir()
+
+        else:
+            raise ValueError(f"Unsupported file type: {path}")
+
+        return f"Successfully deleted {params.path}."
+```
+考虑到安全性,只允许删除空目录和文件,不允许删除根目录.
+
+### 封装项目
+其实,现在我们这个项目,只要接入了一个强模型,在对话轮数比较少,项目规模比较小的情景下,表现与其他市面上的harness已经没有什么太大的差别了.
+
+不过,现在的问题在于要在任意工作区下执行它,必须通过这样曲折的方式指定:
+```py
+cd D:\Research
+
+uv run --project "F:\Projects\Harness" "F:\Projects\Harness\main.py"
+```
+>因为`--project`指定依赖环境所属项目，但不会改变当前工作目录.
+
+考虑到之后需要导出该项目为可执行的CLI,我们需要调整一下架构为标准的`src layout`:
+
+![示意图](PixPin_2026-12-09_12-46-34.webp)
+
+然后,我们对`pyproject.toml`略作修改:
+```toml
+[project.scripts]
+harness = "harness.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+```
+
+1. `[project.scripts]`: 指定命令行的入口为`harness.main`里的`main`函数
+2. `[build-system]`: 指定构建工具为setuptools,生成相应的wheel
+3. `[tool.setuptools.packages.find]`: 指定setuptools的打包路径
+
+然后,我们运行以下命令进行全局安装:
+```bash
+uv sync
+uv tool install --editable .
+```
+
+`uv tool install`会将python项目安装为一个用户级的命令行工具,使其能够在任意目录下直接运行.
+
+
+然后,在用户级目录下配置`.env`:
+```bash
+New-Item -ItemType Directory -Force "$HOME\.harness"
+
+Copy-Item "原env路径" "$HOME\.harness\.env"
+```
+记得要在config.py里修改环境变量的位置:
+```py
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=Path.home() / ".harness" / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    llm_api_key: str
+    llm_base_url: str
+    llm_model: str
+    effort: ReasoningEffort = "high"
+```
+
+现在,我们可以从任意目录激活harness,并读取同一个`.env`!
+
+测试一下:
+```bash
+F:\codes\blogs\hugo\content> harness
+Workspace: F:\codes\blogs\hugo\content
+User: 全面分析一下这个博主
+```
+非常成功🫠
+
+## ch6: 扩展文件处理
+第四章中,我们只支持了简单的文本处理,但实际的harness还支持pdf,epub,ppt,docx,zip这些多样化的格式,尽管这些都能通过skill的形式一键注入,但我们还是先试着自己实现一下,搞清楚基本的原理再说.
+
+### 压缩包处理
 

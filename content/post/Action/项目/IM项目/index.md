@@ -2747,7 +2747,7 @@ def get_user_service(session: SessionDep) -> UserService:
 UserServiceDep = Annotated[UserService, Depends(get_user_service)]
 ```
 
-然后是完成用户的认证依赖,这需要我们先完成签发token的`/auth/access-token`路由,而这又需要我们在service层预先实现一个用户验证路由:
+然后是完成用户的认证依赖,这需要我们先完成签发token的`/auth/access-token`路由,而签发token又需要我们在service层预先实现一个用户验证路由:
 ```py
     def verify_user(self, form: OAuthSchema) -> int:
         with self.uow as uow:
@@ -2759,9 +2759,384 @@ UserServiceDep = Annotated[UserService, Depends(get_user_service)]
                 raise PasswordUnmatch()
             return user.id
 ```
-然后再实现router层的签发...
-#### ADR: 系统学习用户认证
-- (11/30): 发现我在用户认证上的概念完全不清晰,所以打算系统学习一遍
- 
+
+>ADR: 系统学习用户认证
+>
+>(11/30): 发现我在用户认证上的概念完全不清晰,所以打算系统学习一遍
+>
+>(12/9): 死活找不到对口的资料,我要疯了,而作为神器的`OAuth in action`第二版还要到明年春季出版,根本来不及吧,只好先复用以前的老代码了.
+
+然后再实现router层的token签发:
+```py
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException
+from app.core.config import settings
+from app.core.security import create_token
+from app.models.exceptions import PasswordUnmatch, UserNotFound
+from app.services.deps import OAuthDep, UserServiceDep
+from app.services.schemas import OAuthSchema, TokenSchema
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.post("/access-token")
+def sign_token(service: UserServiceDep, form: OAuthDep) -> TokenSchema:
+    try:
+        oauthschema = OAuthSchema(
+            email=form.username,
+            password=form.password,
+        )
+        id = service.verify_user(oauthschema)
+    except (UserNotFound, PasswordUnmatch) as e:
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect name or password",
+        )
+    token = TokenSchema(
+        access_token=create_token(
+            id,
+            expires_delta=timedelta(
+                minutes=settings.TOKEN_EXPIRE_MINUTES,
+            ),
+        )
+    )
+    return token
+```
+
+更新deps.py如下:
+```py
+from collections.abc import Generator
+from typing import Annotated
+from fastapi import Depends, HTTPException
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from pydantic import ValidationError
+from sqlmodel import Session
+import jwt
+
+from app.core.config import settings
+from app.core.security import ALGORITHM
+from app.core.db import engine
+from app.models.users import User
+from app.services.schemas import TokenPayloadSchema
+from app.services.uows import UOW
+from app.services.users import UserService
+
+OAuthDep = Annotated[OAuth2PasswordRequestForm, Depends()]
+
+oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/access-token", scheme_name="Oauth2")
+
+TokenDep = Annotated[str, Depends(oauth2)]
+
+
+def get_db() -> Generator[Session]:
+    with Session(engine) as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(get_db)]
+
+
+def get_user_service(session: SessionDep) -> UserService:
+    uow = UOW(session)
+    return UserService(uow)
+
+
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]
+
+
+def get_current_user(session: SessionDep, token: TokenDep) -> User:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[ALGORITHM],
+        )
+
+        sub = TokenPayloadSchema(**payload).sub
+
+        user_id = int(sub)
+    except (
+        jwt.InvalidTokenError,
+        ValueError,
+        ValidationError,
+    ) as e:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token",
+        ) from e
+
+    user = session.get(User, user_id)
+
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="User not authenticated",
+        )
+
+    return user
+
+
+def get_current_user_id(user: Annotated[User, Depends(get_current_user)]) -> int | None:
+    return user.id
+
+
+CurrentUserID = Annotated[int, Depends(get_current_user_id)]
+
+
+def get_admin_id(
+    user: Annotated[User, Depends(get_current_user)],
+) -> int | None:
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Insufficient permissions",
+        )
+
+    return user.id
+
+
+AdminID = Annotated[int, Depends(get_admin_id)]
+```
+#### 实现路由
+首先是`post`和`get`部分:
+```py
+@router.get("", status_code=200)
+def admin_get_users(
+    _: AdminID,
+    service: UserServiceDep,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+) -> UserListSchema:
+    userlists = service.admin_get_users(
+        offset=offset,
+        limit=limit,
+    )
+    return userlists
+
+
+@router.get("/me", status_code=200)
+def get_user_info(
+    id: CurrentUserID,
+    service: UserServiceDep,
+) -> UserSchema:
+    try:
+        user = service.get_user_info(id)
+    except UserNotFound:
+        raise HTTPException(status_code=404, detail="User Not Found")
+    return user
+
+
+@router.get("/me/friends", status_code=200)
+def get_friends(
+    id: CurrentUserID,
+    service: UserServiceDep,
+) -> FriendListSchema:
+    friendlist = service.get_friends(id)
+    return friendlist
+
+
+@router.post("", status_code=201)
+def user_register(service: UserServiceDep, user_in: UserRegister) -> UserSchema:
+    try:
+        user = service.user_register(
+            user_in.username,
+            user_in.email,
+            user_in.password,
+        )
+    except UserAlreadyExists as e:
+        raise HTTPException(
+            status_code=409,
+            detail="Email already registered",
+        ) from e
+    return user
+
+
+@router.post("/me/friends", status_code=204)
+def add_friend(
+    id: CurrentUserID,
+    service: UserServiceDep,
+    friend_id: int,
+) -> None:
+    service.add_friend(id, friend_id)
+```
+写完之后发现,如果每个路由处理都要单独写`try-except`对的话,那就太难受了,好在fastapi支持将异常统一进行映射处理.
+
+我们在api文件夹下新建`exceptions_handler.py`,内容如下:
+```py
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.models.exceptions import (
+    UserNotFound,
+    UserAlreadyExists,
+    FriendNotExist,
+    FriendAlreadyExists,
+    CannotAddSelf,
+    InvalidCredentials,
+)
+
+EXCEPTION_MAP: dict[type[Exception], tuple[int, str]] = {
+    UserNotFound: (404, "User not found"),
+    UserAlreadyExists: (409, "Email already registered"),
+    FriendNotExist: (404, "Friend not found"),
+    FriendAlreadyExists: (409, "Friend already exists"),
+    CannotAddSelf: (400, "Cannot add yourself as a friend"),
+    InvalidCredentials: (401, "Invalid email or password"),
+}
+
+
+async def business_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    status_code, detail = EXCEPTION_MAP[type(exc)]
+
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": detail},
+    )
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    for exc_type in EXCEPTION_MAP:
+        app.add_exception_handler(
+            exc_type,
+            business_exception_handler,
+        )
+```
+
+如此一来,每个异常类都会被准确转换成对应的HTTPException异常,还不需要我们手动在路由层中指明,现在的路由简单得吓人:
+```py
+from typing import Annotated
+from fastapi import APIRouter, Query
+from app.services.deps import AdminID, CurrentUserID, UserServiceDep
+from app.services.schemas import (
+    FriendListSchema,
+    UserListSchema,
+    UserRegister,
+    UserSchema,
+)
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("", status_code=200)
+def admin_get_users(
+    _: AdminID,
+    service: UserServiceDep,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+) -> UserListSchema:
+    return service.admin_get_users(
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.get("/me", status_code=200)
+def get_user_info(
+    id: CurrentUserID,
+    service: UserServiceDep,
+) -> UserSchema:
+    return service.get_user_info(id)
+
+
+@router.get("/me/friends", status_code=200)
+def get_friends(
+    id: CurrentUserID,
+    service: UserServiceDep,
+) -> FriendListSchema:
+    friendlist = service.get_friends(id)
+    return friendlist
+
+
+@router.post("", status_code=201)
+def user_register(service: UserServiceDep, user_in: UserRegister) -> UserSchema:
+    return service.user_register(
+        user_in.username,
+        user_in.email,
+        user_in.password,
+    )
+
+
+@router.post("/me/friends", status_code=204)
+def add_friend(
+    id: CurrentUserID,
+    service: UserServiceDep,
+    friend_id: int,
+) -> None:
+    service.add_friend(id, friend_id)
+
+
+@router.delete("/me", status_code=204)
+def delete_user(
+    id: CurrentUserID,
+    service: UserServiceDep,
+) -> None:
+    service.delete_user(id)
+
+
+@router.delete("/me/friends/{friend_id}", status_code=204)
+def delete_friend(
+    id: CurrentUserID,
+    service: UserServiceDep,
+    friend_id: int,
+) -> None:
+    service.delete_friend(id, friend_id)
+```
+
+实现完了之后依旧是写测试,不过现在发现ai写的测试确实是吊打我的,其他的不说,光是这三个fixture就不在我的知识储备范围内:
+```py
+@pytest.fixture
+def user_data() -> dict[str, str]:
+    return {
+        "username": random_lower_string(),
+        "email": random_email(),
+        "password": PASSWORD,
+    }
+
+
+@pytest.fixture
+def auth_user(client: TestClient, user_data: dict):
+    response = client.post(BASE_URL, json=user_data)
+    assert response.status_code == 201, response.text
+
+    user = response.json()
+
+    response = client.post(
+        TOKEN_URL,
+        data={
+            "username": user_data["email"],
+            "password": user_data["password"],
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return user, headers
+
+
+@pytest.fixture
+def admin_client(client: TestClient, monkeypatch):
+    admin_dependency = get_args(AdminID)[1].dependency
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        admin_dependency,
+        lambda: 1,
+    )
+
+    return client
+```
+
+因此,之后的测试还是一键让AI生成算了,不过这样一来,也就不叫TDD了,所以,TDD的实践告一段落,以后我应该只会编写一段代码,然后再写一段测试.
+## ch4: 核心聊天业务实现
+>这一章我们先实现一个非实时的聊天系统,避免一下子引入大量概念,处理不过来.
+
+顺序还是一样,先实现models,再实现repo,接着实现service,最后实现依赖注入和router.
+
+### models设计
 
 
