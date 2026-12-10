@@ -2008,4 +2008,113 @@ User: 全面分析一下这个博主
 第四章中,我们只支持了简单的文本处理,但实际的harness还支持pdf,epub,ppt,docx,zip这些多样化的格式,尽管这些都能通过skill的形式一键注入,但我们还是先试着自己实现一下,搞清楚基本的原理再说.
 
 ### 压缩包处理
+鉴于zip是最常见的压缩包形式之一,所以我们的harness先支持zip,至于`.7z`和`.rar`等格式,等到之后有需要时可以随时添加.
+
+```py
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from pydantic import Field
+
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+
+
+class ZipCompressParams(ToolParams):
+    path: str = Field(description="File or directory to compress.")
+    output: str = Field(description="Output ZIP file path, relative to the workspace.")
+
+
+class ZipCompressTool(FileTool[ZipCompressParams]):
+    name = "zip_compress"
+    description = "Compress a file or directory into a ZIP archive."
+    params_model = ZipCompressParams
+
+    def execute(self, params: ZipCompressParams) -> str:
+        source = self.workspace.resolve(params.path)
+        output = self.workspace.resolve(params.output)
+
+        if not source.exists():
+            raise FileNotFoundError(source)
+
+        if output.exists():
+            raise FileExistsError(output)
+
+        if source.is_file():
+            entries = [source]
+            base = source.parent
+        elif source.is_dir():
+            entries = list(source.rglob("*"))
+            base = source
+        else:
+            raise ValueError("Unsupported file type.")
+
+        for entry in entries:
+            if entry.is_symlink() or entry.is_junction():
+                raise PermissionError(f"Unsupported link: {entry}")
+
+            if not entry.resolve().is_relative_to(self.workspace.root):
+                raise PermissionError(entry)
+
+        with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
+            for entry in entries:
+                relative_path = entry.relative_to(base)
+                archive.write(entry, arcname=relative_path.as_posix())
+
+        return f"Successfully compressed {params.path} to {params.output}."
+
+
+from pathlib import PurePosixPath
+
+
+class ZipExtractParams(ToolParams):
+    path: str = Field(description="Path to the ZIP archive.")
+    output: str = Field(description="New destination directory for extracted files.")
+
+
+class ZipExtractTool(FileTool[ZipExtractParams]):
+    name = "zip_extract"
+    description = "Extract a ZIP archive into a new directory."
+    params_model = ZipExtractParams
+
+    def execute(self, params: ZipExtractParams) -> str:
+        source = self.workspace.resolve(params.path)
+        output = self.workspace.resolve(params.output)
+
+        if not source.is_file():
+            raise FileNotFoundError(source)
+
+        if output.exists():
+            raise FileExistsError(output)
+
+        with ZipFile(source, "r") as archive:
+            for member in archive.infolist():
+                name = member.filename
+                relative_path = PurePosixPath(name)
+
+                if (
+                    relative_path.is_absolute()
+                    or ".." in relative_path.parts
+                    or "\\" in name
+                    or ":" in name
+                ):
+                    raise PermissionError(f"Unsafe archive entry: {name}")
+
+                target = (output / name).resolve()
+
+                if not target.is_relative_to(output):
+                    raise PermissionError(f"Unsafe extraction path: {name}")
+
+            output.mkdir(parents=True, exist_ok=False)
+            archive.extractall(output)
+
+        return f"Successfully extracted {params.path} to {params.output}."
+```
+- 其中,entries 是待压缩条目的列表，base 是计算压缩包内部相对路径的基准目录。
+
+ZIP炸弹等安全边界的话目前先搁置,留待sandbox环节来解决.
+### 图片处理
+
+### pdf处理
+鉴于传统的pypdf库不支持OCR和表格提取,处理能力较为有限,所以推荐使用新兴的pymupdf库
+
 

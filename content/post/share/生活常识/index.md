@@ -219,13 +219,6 @@ IEEE的全名为**Institute of Electrical and Electronics Engineers**，中文�
 
 IEEE的主要贡献包括出版论文、举办技术会议和制定工程标准。代表性标准包括**IEEE 802.3以太网、IEEE 802.11无线局域网、IEEE 754浮点数标准和IEEE 1003 POSIX**。
 
-#### [Khronos Group](https://en.wikipedia.org/wiki/Khronos_Group)
-
-##### 介绍
-
-Khronos Group即**科纳斯组织**，成立于2000年，是由芯片厂商、操作系统厂商、软件企业和研究机构共同参与的开放技术标准联盟。
-
-Khronos主要制定图形计算、并行计算、三维资产和扩展现实领域的跨平台标准，代表性成果包括**OpenGL、Vulkan、OpenCL、WebGL、OpenXR、glTF、SPIR-V和SYCL**。
 
 #### [IETF](https://en.wikipedia.org/wiki/Internet_Engineering_Task_Force)
 
@@ -299,20 +292,103 @@ W3C的重要成果包括**HTML、CSS、DOM、XML、SVG、Web Accessibility Initi
 
 ### 著名出版社
 #### 汇总
-| 出版社 / 品牌                   | 主要定位              | 最强领域                             | 典型风格                  | 代表性图书/系列                                       | 我会怎么评价                 |
-| ------------------------------- | --------------------- | ------------------------------------ | ------------------------- | ----------------------------------------------------- | ---------------------------- |
-| **O’Reilly Media**              | 现代软件工程与新技术  | 后端、数据、云原生、AI、架构         | 原理 + 工程实践，紧跟产业 | *Designing Data-Intensive Applications*、动物封面系列 | **现代工程技术首选**         |
-| **Manning**                     | 教学型专业技术书      | Java、架构、ML、微服务               | 循序渐进、案例驱动        | *Microservices Patterns*、*… in Action*、*Grokking…*  | **最适合系统学习**           |
-| **Apress**                      | 专业/应用计算         | 数据库、Java/.NET、Web、细分技术     | 系统、正式、覆盖面极广    | *Pro…*、*Beginning…*、*Practical…*                    | **细分主题非常强**           |
-| **Addison-Wesley Professional** | 软件工程经典          | 编程思想、设计、语言、工程方法       | 重思想、生命周期长        | *Design Patterns*、*Refactoring*、*Effective Java*    | **经典密度最高之一**         |
-| **No Starch Press**             | Hacker/系统/安全文化  | Linux、安全、Python、底层系统        | 可读性强、作者风格鲜明    | *How Linux Works*、*Python Crash Course*              | **系统与安全尤其值得看**     |
-| **The Pragmatic Bookshelf**     | 开发者实践            | 编程语言、DevOps、工程方法           | 小而精、实践性强          | Programming 系列、开发实践类                          | **开发者味道最浓**           |
-| **MIT Press**                   | 计算机科学/研究型教材 | 算法、AI、ML、PL、理论、机器人       | 学术性强、原理长期有效    | *SICP*、*CLRS*、*Deep Learning*                       | **CS 理论与研究型学习首选**  |
-| **Packt**                       | 快速覆盖新技术        | 云、框架、AI、DevOps                 | Hands-on、版本导向        | *Mastering…*、*Hands-On…*、Cookbook                   | **更新极快，但质量波动最大** |
-| **Microsoft Press**             | Microsoft 技术生态    | Azure、Windows、.NET、Microsoft 认证 | 官方/准官方、产品导向     | Azure、Windows、Power Platform 系列                   | **学微软生态很有价值**       |
+| 出版社 / 品牌                   | 主要定位              | 最强领域                         | 典型风格                  | 代表性图书/系列                                       | 我会怎么评价                 |
+| ------------------------------- | --------------------- | -------------------------------- | ------------------------- | ----------------------------------------------------- | ---------------------------- |
+| **O’Reilly Media**              | 现代软件工程与新技术  | 后端、数据、云原生、AI、架构     | 原理 + 工程实践，紧跟产业 | *Designing Data-Intensive Applications*、动物封面系列 | **现代工程技术首选**         |
+| **Manning**                     | 教学型专业技术书      | Java、架构、ML、微服务           | 循序渐进、案例驱动        | *Microservices Patterns*、*… in Action*、*Grokking…*  | **最适合系统学习**           |
+| **Apress**                      | 专业/应用计算         | 数据库、Java/.NET、Web、细分技术 | 系统、正式、覆盖面极广    | *Pro…*、*Beginning…*、*Practical…*                    | **细分主题非常强**           |
+| **Addison-Wesley Professional** | 软件工程经典          | 编程思想、设计、语言、工程方法   | 重思想、生命周期长        | *Design Patterns*、*Refactoring*、*Effective Java*    | **经典密度最高之一**         |
+| **No Starch Press**             | Hacker/系统/安全文化  | Linux、安全、Python、底层系统    | 可读性强、作者风格鲜明    | *How Linux Works*、*Python Crash Course*              | **系统与安全尤其值得看**     |
+| **The Pragmatic Bookshelf**     | 开发者实践            | 编程语言、DevOps、工程方法       | 小而精、实践性强          | Programming 系列、开发实践类                          | **开发者味道最浓**           |
+| **MIT Press**                   | 计算机科学/研究型教材 | 算法、AI、ML、PL、理论、机器人   | 学术性强、原理长期有效    | *SICP*、*CLRS*、*Deep Learning*                       | **CS 理论与研究型学习首选**  |
+| **Packt**                       | 快速覆盖新技术        | 云、框架、AI、DevOps             | Hands-on、版本导向        | *Mastering…*、*Hands-On…*、Cookbook                   | **更新极快，但质量波动最大** |
 
 
-O’Reilly是绝对的龙头,有着很多经典,而Manning的in action系列不少还是可以的,Packt确实是有点波动了,但也有一些好书,至于其他的出版社还是得看具体出版的书,不能一概而论.
+#### Oreilly
+Oreilly是技术出版社的扛把子,经典数量是最多的,历史可以追溯至1978年.
+
+Oreilly中的重量级系列有很多,列举如下:
+1. **The Definitive Guide**
+   - JavaScript: The Definitive Guide
+   - Kafka: The Definitive Guide
+2. **In a Nutshell**
+   - Python in a Nutshell
+   - Java in a Nutshell
+3. **Head First**
+   - Head First Design Patterns
+   - Head First Software Architecture
+4. **Learning**
+   - Learning Go
+   - Learning eBPF
+5. **Programming**
+   - Programming Rust
+   - Programming Python
+6. **Cookbook**
+   - Python Cookbook
+   - Kubernetes Cookbook
+7. **Mastering**
+   - Mastering Regular Expressions
+   - Mastering API Architecture
+8. **Understanding**
+   - Understanding Compression
+   - Understanding the Linux Kernel
+9. **High Performance**
+   - High Performance Python
+   - High Performance MySQL
+10. **Designing**
+    - Designing Data-Intensive Applications
+    - Designing Distributed Systems
+11. **Building**
+    - Building Microservices
+    - Building Machine Learning Pipelines
+12. **Practical**
+    - Practical Statistics for Data Scientists
+    - Practical Cloud Security
+13. **Hands-On**
+    - Hands-On Large Language Models
+    - Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow
+14. **Up and Running**
+    - Kubernetes: Up and Running
+    - DuckDB: Up and Running
+
+除此之外,Oreilly出版的团队协作类和管理类书籍也是相当不错的,在知识广度上和前沿实践上来说,选Oreilly准没错.
+
+#### Manning
+Manning Publications成立于1990年,在我心目中的地位也相当之高,好书也很多,重量级的系列如下:
+1. **In Action（技术实战）**
+   - Rust in Action
+   - Kubernetes in Action
+2. **In Practice（工程实践）**
+   - Go in Practice
+   - Node.js in Practice
+3. **In Depth（深度解析）**
+   - C# in Depth
+   - RabbitMQ in Depth
+4. **In a Month of Lunches（渐进式学习）**
+   - Learn PowerShell in a Month of Lunches
+   - Learn Kubernetes in a Month of Lunches
+5. **Grokking（直观理解技术原理）**
+   - Grokking Algorithms
+   - Grokking Concurrency
+6. **From Scratch（从零实现底层系统）**
+   - Build a Large Language Model (From Scratch)
+   - Build an Orchestrator in Go (From Scratch)
+7. **The Art of（专业技术与方法）**
+   - The Art of Unit Testing
+   - The Art of Network Penetration Testing
+8.  **For Programmers（程序员专项知识）**
+    - Math for Programmers
+    - Geometry for Programmers
+9.  **Testing（软件测试）**
+    - Testing Web APIs
+    - Testing Java Microservices
+10. **Patterns（架构与设计模式）**
+    - Microservices Patterns
+    - API Design Patterns
+
+其中,就我个人来说,`from scratch`系列是Manning的王牌,少看一本就是自己的损失,尤其是AI相关的那几本,就是精品中的精品.
+
+
 ### 图灵奖得主调研
 #### 图灵奖介绍
 - [wiki](https://en.wikipedia.org/wiki/Turing_Award)
