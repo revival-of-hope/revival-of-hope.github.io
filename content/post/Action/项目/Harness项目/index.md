@@ -2113,8 +2113,556 @@ class ZipExtractTool(FileTool[ZipExtractParams]):
 
 ZIP炸弹等安全边界的话目前先搁置,留待sandbox环节来解决.
 ### 图片处理
+图片属于二进制文件,所以不能像文本那样直接读取,而是需要读取字节,在Responses API中,二者的返回格式也是不同的,我们先了解一下.
+#### 插曲: Responses API工具调用的返回格式
+工具调用的返回结果总共有四种格式.
+
+1. 普通字符串:
+```json
+{
+    "type": "function_call_output",
+    "call_id": call_id,
+    "output": "Hello World"
+}
+```
+
+2. 文本内容数组:
+```json
+{
+    "type": "function_call_output",
+    "call_id": call_id,
+    "output": [
+        {
+            "type": "input_text",
+            "text": "Hello World"
+        }
+    ]
+}
+```
+3. 图片内容:
+```json
+{
+    "type": "function_call_output",
+    "call_id": call_id,
+    "output": [
+        {
+            "type": "input_image",
+            "image_url": f"data:image/png;base64,{image_base64}",
+            "detail": "auto"
+        }
+    ]
+}
+```
+4. 文件内容:
+```json
+{
+    "type": "function_call_output",
+    "call_id": call_id,
+    "output": [
+        {
+            "type": "input_file",
+            "filename": "document.pdf",
+            "file_data": f"data:application/pdf;base64,{file_base64}"
+        }
+    ]
+}
+```
+其中这些格式的typings如下:
+```py
+ResponseFunctionCallOutputItemParam = Union[
+    ResponseInputTextContentParam,
+    ResponseInputImageContentParam,
+    ResponseInputFileContentParam
+]
+
+ResponseFunctionCallOutputItemListParam = List[
+    ResponseFunctionCallOutputItemParam
+]
+```
+
+之所以做成列表,是因为一次工具调用很有可能一次返回多段文字,多个图像,多个文件,以及三者的混合体.
+#### 重构返回内容
+因此,我们可以对返回层做统一的处理,首先定义一个类型别名ToolResult,将两种类型统一起来:
+```py
+from openai.types.responses.response_function_call_output_item_list_param import (
+    ResponseFunctionCallOutputItemListParam,
+)
+
+type ToolResult = str | ResponseFunctionCallOutputItemListParam
+```
+
+并在BaseTool基类中指明返回类型:
+```py
+    def run(self, arguments: str) -> ToolResult:
+        params = self.params_model.model_validate_json(arguments)
+        return self.execute(params)
+
+    @abstractmethod
+    def execute(self, params: P) -> ToolResult: ...
+```
+如此一来,针对返回图像和文件的工具,我们就可以单独封装成list返回值,就比如这个文件读取工具:
+```py
+import base64
+from mimetypes import guess_type
+from typing import Any
+
+from pydantic import Field
+
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+
+
+class ImageReadParams(ToolParams):
+    path: str = Field(description="Image path relative to the workspace.")
+
+
+class ImageReadTool(FileTool[ImageReadParams]):
+    name = "image_read"
+    description = "Read an image for visual understanding."
+    params_model = ImageReadParams
+
+    def execute(self, params: ImageReadParams) -> list[dict[str, Any]]:
+        path = self.workspace.resolve(params.path)
+
+        mime_type, _ = guess_type(path)
+
+        supported_types = [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+        ]
+
+        if mime_type not in supported_types:
+            raise ValueError("Unsupported image format.")
+
+        image_bytes = path.read_bytes()
+        image_base64 = base64.b64encode(image_bytes).decode("ascii")
+
+        return [
+            {
+                "type": "input_image",
+                "image_url": f"data:{mime_type};base64,{image_base64}",
+                "detail": "auto",
+            }
+        ]
+```
+- 其中,`detail`字段表示发送给模型图像的细节级别,分为`low,high,auto,original`四个级别,对于同一张图片的base64编码,original会尽可能保留原本的像素信息,不会压缩,而low等级则会尽可能地压缩图片,降低分辨率.
+
+
 
 ### pdf处理
-鉴于传统的pypdf库不支持OCR和表格提取,处理能力较为有限,所以推荐使用新兴的pymupdf库
+鉴于传统的pypdf库不支持OCR和表格提取,处理能力较为有限,所以推荐使用新兴的pymupdf库.
 
+首先是获取pdf的metadata,如pdf页数,以及有没有加密:
+```py
+import base64
+import json
+
+import pymupdf
+from pydantic import Field
+
+from harness.tools.base import ToolParams, ToolResult
+from harness.tools.files.base import FileTool
+
+
+class PDFInfoParams(ToolParams):
+    path: str = Field(description="Path to the PDF file.")
+
+
+class PDFInfoTool(FileTool[PDFInfoParams]):
+    name = "pdf_info"
+    description = "Get basic information about a PDF file."
+    params_model = PDFInfoParams
+
+    def execute(self, params: PDFInfoParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        with pymupdf.open(path) as doc:
+            if not doc.is_pdf:
+                raise ValueError("Not a PDF file.")
+
+            info = {
+                "name": path.name,
+                "page_count": doc.page_count,
+                "metadata": doc.metadata,
+                "needs_password": bool(doc.needs_pass),
+            }
+
+        return json.dumps(info, ensure_ascii=False, indent=2)
+```
+接着是获取指定页数的文本:
+```py
+class PDFReadParams(ToolParams):
+    path: str = Field(
+        description="Path to the PDF file."
+    )
+    start_page: int = Field(
+        ge=1,
+        description="First page to read, inclusive."
+    )
+    end_page: int = Field(
+        ge=1,
+        description="Last page to read, inclusive."
+    )
+
+
+class PDFReadTool(FileTool[PDFReadParams]):
+    name = "pdf_read"
+    description = "Extract text from a range of PDF pages."
+    params_model = PDFReadParams
+
+    def execute(self, params: PDFReadParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        result: list[str] = []
+
+        with pymupdf.open(path) as doc:
+            if not doc.is_pdf:
+                raise ValueError("Not a PDF file.")
+
+            if doc.needs_pass:
+                raise PermissionError("PDF requires a password.")
+
+            if params.start_page > params.end_page:
+                raise ValueError("Invalid page range.")
+
+            if params.end_page > doc.page_count:
+                raise ValueError("Page number exceeds PDF length.")
+
+            for index in range(
+                params.start_page - 1,
+                params.end_page,
+            ):
+                page = doc[index]
+                text = page.get_text(sort=True)
+
+                result.append(f"--- PDF Page {index + 1} ---")
+
+                if text.strip():
+                    result.append(text)
+                else:
+                    result.append(
+                        "No extractable text. Use pdf_render."
+                    )
+
+        return "\n".join(result)
+```
+ReadTool只能获取可复制的文本,在复杂排版下会出现问题,而且也无法处理图片和扫描的pdf.因此我们需要引入RenderTool:
+```py
+class PDFRenderParams(ToolParams):
+    path: str = Field(
+        description="Path to the PDF file."
+    )
+    page: int = Field(
+        ge=1,
+        description="Page number to render."
+    )
+
+
+class PDFRenderTool(FileTool[PDFRenderParams]):
+    name = "pdf_render"
+    description = (
+        "Render a PDF page as an image for visual understanding. "
+        "Useful for scanned documents, tables and diagrams."
+    )
+    params_model = PDFRenderParams
+
+    def execute(self, params: PDFRenderParams) -> ToolResult:
+        path = self.workspace.resolve(params.path)
+
+        with pymupdf.open(path) as doc:
+            if not doc.is_pdf:
+                raise ValueError("Not a PDF file.")
+
+            if doc.needs_pass:
+                raise PermissionError("PDF requires a password.")
+
+            if params.page > doc.page_count:
+                raise ValueError("Page number exceeds PDF length.")
+
+            page = doc[params.page - 1]
+
+            pixmap = page.get_pixmap(dpi=200)
+
+            image_bytes = pixmap.tobytes("png")
+
+        image_base64 = base64.b64encode(
+            image_bytes
+        ).decode("ascii")
+
+        return [
+            {
+                "type": "input_text",
+                "text": f"PDF page {params.page} of {params.path}.",
+            },
+            {
+                "type": "input_image",
+                "image_url": f"data:image/png;base64,{image_base64}",
+                "detail": "auto",
+            },
+        ]
+```
+RenderTool将pdf的某一页渲染成png图片,并传给具有视觉识别能力的LLM.
+
+这三个工具基本解决了pdf读取的问题,最后我们就要解决pdf生成的问题:
+
+
+#### 测试效果
+指令:
+```bash
+User: 制作一份讲MapReduce原理的15页美观pdf,主题为绿色
+```
+经过了一大段雷霆大思考后,deepseek首先生成了一个53页的pdf出来😅,然后又做了一个排版混乱,文字斑驳的15页版本:
+
+![示意图](PixPin_2026-12-12_15-30-07.webp)
+
+经过反复的尝试,最后仍然生成不出一个像样的pdf,由此可见,harness最重要的地方或许是skill才对,没有提供足够丰富的工具和足够详细的指令,较差的模型是不可能正常完成任务的.
+
+- 因此,之后我们可能改成skill注入的形式,把原来的pdf制作工具直接删掉.你可知道pymupdf包的大小有将近80MB
+### ppt处理
+最后再做一个ppt工具吧,至于doc和xlsx反而是最简单的,就不浪费时间了.
+
+ppt的传统处理库就是python-pptx,按照pdf处理的逻辑,我们一气呵成完成:
+```py
+import json
+
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pydantic import Field, BaseModel, ConfigDict
+
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+
+
+class PPTInfoParams(ToolParams):
+    path: str = Field(description="Path to the PowerPoint file.")
+
+
+class PPTInfoTool(FileTool[PPTInfoParams]):
+    name = "ppt_info"
+    description = "Get basic information about a PowerPoint file."
+    params_model = PPTInfoParams
+
+    def execute(self, params: PPTInfoParams) -> str:
+        path = self.workspace.resolve(params.path)
+        prs = Presentation(str(path))
+
+        info = {
+            "name": path.name,
+            "slide_count": len(prs.slides),
+            "width": prs.slide_width.inches,
+            "height": prs.slide_height.inches,  # type: ignore
+            "title": prs.core_properties.title,
+            "author": prs.core_properties.author,
+        }
+
+        return json.dumps(info, ensure_ascii=False, indent=2)
+
+
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+
+class PPTReadParams(ToolParams):
+    path: str = Field(description="Path to the PowerPoint file.")
+    start_slide: int = Field(ge=1, description="First slide to read.")
+    end_slide: int = Field(ge=1, description="Last slide to read, inclusive.")
+
+
+class PPTReadTool(FileTool[PPTReadParams]):
+    name = "ppt_read"
+    description = "Extract text from a range of PowerPoint slides."
+    params_model = PPTReadParams
+
+    def read_shapes(self, shapes) -> list[str]:
+        result: list[str] = []
+
+        for shape in shapes:
+            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                result.extend(self.read_shapes(shape.shapes))
+
+            elif shape.has_text_frame:
+                if shape.text.strip():
+                    result.append(shape.text)
+
+            elif shape.has_table:
+                for row in shape.table.rows:
+                    cells = []
+
+                    for cell in row.cells:
+                        cells.append(cell.text)
+
+                    result.append(" | ".join(cells))
+
+        return result
+
+    def execute(self, params: PPTReadParams) -> str:
+        path = self.workspace.resolve(params.path)
+        prs = Presentation(str(path))
+
+        if params.start_slide > params.end_slide:
+            raise ValueError("Invalid slide range.")
+
+        if params.end_slide > len(prs.slides):
+            raise ValueError("Slide number exceeds presentation length.")
+
+        result: list[str] = []
+
+        for index in range(
+            params.start_slide - 1,
+            params.end_slide,
+        ):
+            slide = prs.slides[index]
+
+            result.append(f"--- Slide {index + 1} ---")
+            result.extend(self.read_shapes(slide.shapes))
+
+        return "\n".join(result)
+
+
+class SlideContent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(description="Slide title.")
+    content: list[str] = Field(description="Bullet points of the slide.")
+
+
+class PPTCreateParams(ToolParams):
+    path: str = Field(description="Output PowerPoint file path.")
+    slides: list[SlideContent] = Field(
+        min_length=1, description="Content of all slides."
+    )
+
+
+class PPTCreateTool(FileTool[PPTCreateParams]):
+    name = "ppt_create"
+    description = "Create a PowerPoint presentation with titles and bullet points."
+    params_model = PPTCreateParams
+
+    def execute(self, params: PPTCreateParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        if path.exists():
+            raise FileExistsError(path)
+
+        if path.suffix.lower() != ".pptx":
+            raise ValueError("Output must be a PPTX file.")
+
+        prs = Presentation()
+
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+
+        for content in params.slides:
+            slide = prs.slides.add_slide(prs.slide_layouts[1])
+
+            slide.shapes.title.text = content.title
+
+            text_frame = slide.placeholders[1].text_frame
+            text_frame.clear()
+
+            for index, text in enumerate(content.content):
+                if index == 0:
+                    paragraph = text_frame.paragraphs[0]
+                else:
+                    paragraph = text_frame.add_paragraph()
+
+                paragraph.text = text
+                paragraph.font.size = Pt(24)
+                paragraph.level = 0
+
+        with path.open("xb") as f:
+            prs.save(f)
+
+        return f"Successfully created {len(prs.slides)} slides at {params.path}."
+```
+考虑到简化,我们的ppt制作只用固定的布局和排版,而且不能制作图表.
+### 总结
+还是如我开头所说,真正的harness没必要对这些基础工具进行事无巨细的兜底处理或者提供全面的支持,这些工作都由Skill来做,效果反而会好上很多很多.
+## ch7: 上下文工程
+目前的情况是,大部分LLM只支持1M Token大小的上下文窗口,一旦超出这个部分就会被截断或者报错,这个窗口大小实际上并不大,如果完整读取一个中型项目的所有代码,一下子就能塞满.因此,我们的harness需要将对话历史压缩,才能支持足够长轮数的对话.
+
+更何况,我们的上下文中总是会传入一大堆工具调用的返回结果,这会占用大量的Token,但信息密度却很低,完全可以压缩成`是否执行成功+执行效果`的形式.
+
+上述的对话压缩和工具结果处理,统统属于上下文工程的范畴,让我们先学习一下有哪些标准做法.
+### 标准做法
+目前主流 Harness 普遍采用以下技术,而不是单纯在上下文满了后进行总结:
+
+| 技术（英文名称）                          | 解决的问题                 |
+| :---------------------------------------- | :------------------------- |
+| **Token 预算管理 (Token Budgeting)**      | 什么时候需要压缩？         |
+| **工具结果截断 (Tool Output Truncation)** | 单次工具输出过大           |
+| **工具结果外置 (Output Offloading)**      | 完整结果无法全部放入上下文 |
+| **历史结果清理 (Tool Output Pruning)**    | 旧工具结果长期占用空间     |
+| **对话压缩 (Context Compaction)**         | 历史对话不断增长           |
+| **滑动窗口 (Sliding Window)**             | 保留最近的对话             |
+| **上下文持久化 (Context Persistence)**    | 恢复会话及重新访问旧信息   |
+| **上下文隔离 (Context Isolation)**        | 子任务污染主任务上下文     |
+| **提示词缓存 (Prompt Caching)**           | 减少重复输入的计算和费用   |
+
+### AI Agents in Depth摘录
+- 好文就要多读
+
+对于上下文工程来说,我们需要保持稳定可复用的前缀,将运行中的变化统一加到后部,并按照标准的协议组织消息.
+
+- 如果鬼脑发动打算把用户的goal或者关键提示词加到系统提示词里,效果一般不会有多好.
+
+不同的LLM对推理消息的处理方式不同:
+*   **DeepSeek**：思考模式通过 `reasoning_content` 返回推理。按照其工具调用协议，请求带有 `tools` 时，后续请求须完整回传历史推理，包括未调用工具的模型回复；缺失字段会触发 400 错误。纯聊天请求不带 `tools` 时，服务忽略回传的历史推理。
+*   **Kimi**：思考与工具交互同样需要在运行循环中管理推理、工具请求和结果。以 Kimi K2.5 的交错思考示例为例，模型可以在多次工具调用之间继续推理，客户端按其协议保存和回传模型消息。
+*   **GLM**：保留思考可以通过 `thinking.clear_thinking: false` 开启，随后完整、按原顺序回传 `reasoning_content`。Coding Plan 与标准 API 的默认设置不同，客户端应明确选择所需模式。
+*   **Claude**：thinking block 需要连同签名保存。支持 preserved thinking 的模型还会检查块的来源与前缀，具体规则见后面的“缓存作为架构约束”。
+
+Skills的上下文成本分为目录和正文两部分,显然,目录应该放在系统提示词中,而正文则放在工具结果中返回,或者由Harness单独注入.
+
+Agent状态栏通过记录任务的进度(TODO)和摘要,来确保LLM能够迅速判断任务的执行情况,状态栏一般放在对话的最后面,方便LLM找到当前决策所需的信息.
+
+下一轮可能完成一项 TODO，也可能增加一次工具调用。Harness 需要更新状态，常用的做法有两种:
+* **每轮替换**：构造新请求时移除上一条状态，在末尾加入最新状态。上下文只保留一份当前状态，便于模型使用。例如，上次请求是“任务说明、状态 A”，这次是“任务说明、工具结果、状态 B”。任务说明仍可命中缓存；工具结果首次提交，本来就需要计算。如果上一次请求在状态 A 后面还有其他消息，移除 A 才会使这些消息失去原有的前缀匹配。模型在这次请求中只能看到 B。需要回看 A 时，可以从运行日志调出当时的快照。
+
+* **持久追加**：保留已有状态记录，每次在末尾追加新状态。历史前缀保持稳定，也便于追溯状态变化。旧状态会逐渐占用上下文，因此需要明确时间或版本，让模型依据最新记录判断当前情况。Claude Code 将文件变化提醒追加到会话中的方式，也体现了这种设计思路。
+
+状态很短、它后面已经缓存了大量工具结果时，保留旧状态可能比重算长后缀更省；状态较长且更新频繁时，替换能控制历史状态的累积。
+
+![费用考虑](PixPin_2026-12-12_16-31-55.webp)
+
+**压缩的三个目的：**
+
+*   **控制长度与成本**：以 128K token 的窗口为例，长网页和大文件可能占据其中相当一部分空间。Harness 需要为后续输入、模型输出和工具交互保留预算。
+*   **整理后续决策所需的知识**：十几轮搜索可能反复提到同一事件，也可能留下互相矛盾的说法。将其整理为“已确认 A、B，C 仍缺少证据”，能让模型接着未完成的问题工作。摘要应保留事实之间的关系、来源和未解决的问题，使后续决策有明确依据。
+*   **支持长任务持续推进**：一些模型在认为窗口即将耗尽时，会提前收尾，这种现象被称为上下文焦虑（Context Anxiety）。Anthropic 在 Sonnet 4.5 的长任务测试中发现，压缩后仍可能出现这种行为，因此采用结构化交接记录，重置上下文后继续执行。
+
+即使窗口尚有空间，过长或混杂的上下文也可能影响信息使用：模型遗漏关键事实，重复处理已解决的问题，或把过时状态用于当前决策。这类随上下文增长出现的表现退化通常称为**上下文腐化（Context Rot）**。它体现为任务表现变差；请求超过容量限制时，则会触发窗口溢出。
+
+窗口还有空间时，也应主动整理已经反复使用的知识。 关键判断已经可以汇总，却仍让模型在长历史中一遍遍寻找，会持续消耗计算并增加遗漏。搜索任务可以保存已确认事实、来源与待查问题；编程任务可以保存架构决定、修改范围、测试结果与失败原因。
+
+工具输出可能要暂存全文，已完成的步骤可以归档，当前约束应保持可见；下面五类机制分别适合不同的使用频率和保留期限。
+
+*   **工具结果预算控制**：大体积输出保存到外部存储，上下文中保留摘要预览与读取入口。预览一旦进入历史，就保持内容稳定；需要更多细节时，再读取相关片段并追加结果。
+*   **清理无关内容**：网页导航栏、重复页脚等可以在结果进入上下文前过滤。已经进入历史的内容需要删除时，先确认后续任务和引用是否仍依赖它，再计算修改历史带来的缓存成本。
+*   **API 层上下文编辑**：支持这类能力的服务可以按规则清理旧工具结果。客户端需要配置触发条件，并处理服务返回的编辑信息。清理范围和缓存行为由接口约定决定，适合与输入预算监控一起接入。
+*   **归档式摘要**：按轮次或任务阶段记录目标、操作、结果和未完成事项，保留执行顺序。可以把它理解为任务的变更记录：后续能够查到某个决定在哪一步作出，以及依据是什么。
+*   **会话整体压缩**：当局部清理仍无法满足预算时，将当前目标、约束、已确认事实、关键决定和下一步工作整理为交接摘要。可以先整理已有会话笔记，再汇总整段历史。压缩连续失败时，由重试上限或熔断机制停止重复调用，保存可恢复的状态，再选择缩小输入或人工处理。
+
+对于交付边界清楚、会产生大量中间材料的任务，笔者优先采用子 Agent 隔离。 大范围搜索会读入许多只在探索阶段有用的材料，先隔离能减少这些内容对主任务的持续干扰。主 Agent 将任务交给拥有独立上下文的子 Agent，由子 Agent 阅读中间结果，再返回结论、证据位置和未解决问题。主 Agent 的上下文中因此只需保留后续决策所需的信息
+
+#### 总结
+我们的上下文工程可以很简单,分为以下几步:
+1. 优化工具调用的结果处理,其中,联网搜索是目前最容易引入一大堆无关token的工具.
+2. 引入专门的上下文管理器,在工具调用和llm对话之间作为中间层
+3. 对话压缩指令由我们异步传输给llm(因此需要先将模型改成异步的),将长对话压缩成带有状态信息的精简对话
+   1. 其实也没其他方法可以进行压缩处理了,总不能开一个本地小模型吧
+
+至于滑动窗口我是最不推荐的,尽管无脑,但用户最开始的指令很有可能是最重要的.
+
+### 优化联网搜索和支持下载
+
+
+## ch8: Aider与Hermes
+学习到这里,其实什么是Harness我们也明白的差不多了,后面实际上都是锦上添花的操作,要么是加强环境感知的MCP和Skill,要么是加强工程性和安全性的MultiAgent和Sandbox.
+
+因此,我们先缓一缓,看看Aider和Hermes这两个Python Harness的架构是怎样的.
+### Aider
+
+### Hermes
 
