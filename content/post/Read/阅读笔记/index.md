@@ -7,783 +7,8 @@ math: true
 ---
 
 # 阅读中
-## Software Security for Developers
-### ch1: 理解应用安全
-简单介绍了为什么要注重安全
-### ch2: Standards for implementing authentication
-有三种实现客户登录的主要方法:
-*   **通过 OAuth2 或 OIDC 使用第三方账户**
-    *   支持 Google、Microsoft、Facebook、X 和 GitHub 等热门在线服务账户复用，免去创建新密码。
-    *   将账户保护责任转移给拥有更多资源的大型组织。
-    *   OAuth2 和 OIDC 是行业标准协议，支持跨服务使用现有账户。
-*   **使用 WebAuthn 执行无密码生物识别登录**
-    *   利用设备的面部识别或指纹扫描进行登录，方便且流行。
-    *   WebAuthn 是通过设备生物识别进行 Web 身份验证的新行业标准，在主流生态系统和桌面浏览器中广泛支持。
-    *   该协议可消除登录过程中的密码。
-*   **使用基于用户名和密码的多因素身份验证**
-    *   作为不支持 WebAuthn 或无社交账户用户的备选方案。
-    *   最佳实践是提供多因素身份验证（如身份验证器应用或短信验证码）作为基于密码登录的补充。
-
-### ch4: 消息完整性和身份验证
->假设你想在应用程序中添加一个社交登录按钮，比如“使用 Google 登录”。你就必须使用 OpenID Connect (OIDC) 和 Open Authorization (OAuth) 2.0 等协议。OIDC 构建在 JSON Web Token (JWT) 标准之上，这意味着你需要理解 JSON Web Signature (JWS) 和 JSON Web Encryption (JWE)。要理解 JWS，你必须理解 HMAC。要理解 HMAC，你必须理解密码学哈希函数和消息认证码 (MAC) 的概念。现在这些名词可能看起来都很陌生，但这正是你将在本书中学习的内容。
-
-#### 哈希密码
-哈希函数接受任意长度的输入，并将其映射到固定长度的比特串。对字符串“abc”或 4 GB 的电影文件执行 SHA-256 哈希函数，会生成一个 256 位的输出字符串。
-
-输入空间无限，输出空间却只有 \(2^{256}\) 种可能。根据鸽巢原理（Pigeonhole Principle），必然存在不同输入对应相同输出的情况，即哈希碰撞（Hash Collision）。
-
-但由于hash函数具有单向性,给定哈希函数的输出，无法确定运行该函数的原始输入,所以在实际应用中,给定一个hash值,就连一个可能的结果都找不到.
-
-SHA-2 和 SHA-3 算法可以配置为产生 224、256、384 或 512 位的输出。输出越长，安全性越高。选择输出大小取决于内存、速度和安全性之间的权衡。目前，256 位输出被认为是安全的最低设置。在编写使用密码学哈希函数的代码之前，请先研究推荐的输出大小。网站 www.keylength.com 汇总了各个政府组织关于各种密码学算法应使用的最小密钥长度的建议。
-### ch5: Advanced Encryption Standard (AES) 
-AES 算法要求其输入长度为 128 位（16 字节）。如果输入短于 128 位，你必须添加额外的位，使输入恰好达到 128 位。添加额外的位被称为**填充（padding）**。如果输入长于 128 位，你必须将其拆分成一系列 128 位的块（blocks）。
-
-由于 AES 使用相同的密钥进行加密和解密，因此该密钥被归类为对称分组密码。AES 支持 128 位、192 位和 256 位三种密钥长度，密钥长度决定了加密的安全级别。更大的密钥长度可以更好地抵抗暴力破解攻击，但并不会使算法更正确或从根本上改变算法。在实践中，AES-128 对于大多数实际应用来说都是安全的；当长期保密性或监管要求需要更高的安全裕度时，通常会选择 AES-256。更大的密钥长度会带来一定的性能开销，但在现代硬件上，尤其是在硬件加速可用的情况下，这种开销通常很小。因此，选择密钥长度主要需要在所需的安全性、合规性要求和可接受的性能开销之间进行权衡。
-
-AES支持采用不同的加密模式:
-*   **ECB（电子密码本模式）**——独立加密每个数据块，但不安全，因为相同的明文块会产生相同的密文块。
-*   **CBC（密码块链接模式）**——基于前一个块加密当前块，比 ECB 更安全，但需要一个初始化向量 (IV)。
-*   **CFB（密码反馈模式）**——将分组密码转换为流密码，允许加密小于块大小的数据。
-*   **OFB（输出反馈模式）**——与 CFB 类似，但独立于明文生成密钥流，使其能够抵抗错误传播。
-*   **CTR（计数器模式）**——通过为每个块加密一个计数器值，将分组密码转换为流密码，提供高效率和并行性。
-*   **GCM（伽罗瓦/计数器模式）**——结合 CTR 模式进行加密和伽罗瓦域乘法进行认证，确保机密性和完整性。
-*   **SIV（合成初始化向量）**——能抵抗 IV 误用，即使 IV 重复也能确保安全性。
-*   **AES-GCM-SIV**——GCM 的一种变体，在保持高性能的同时，能更好地防止随机数（nonce）重用。
-
-换句话说,AES本身只支持处理128位的数据,但通常情况下文件的大小都远远超过这个大小,所以我们需要将文件拆分成块,并采取上面所说的模式来加密,但底层的加密算法都是一样的.
-### ch6: RSA
-目前广泛使用的公钥密码系统有两种：
-
-*   **RSA**——基于分解两个大素数乘积的困难性。
-*   **椭圆曲线（Elliptic curves）**——基于求解椭圆曲线离散对数问题的挑战性。
-
-由于RSA的计算效率很低,所以我们不用它来加密内容,而是用AES加密,RSA只用于加密AES密钥
-### ch7: ECC
-在不安全的网络环境中,我们使用DH算法来交换密钥,具体方法是双方各自持有一对公钥和私钥,双方交换公钥后,可以用各自的私钥生成完全相同的密钥,该密钥用于生成AES密钥.
-
-DH算法目前有两个版本:
-*   **DH** —— 1976 年的原始算法，基于整数上的离散对数问题。它需要数千位长的密钥，导致计算速度缓慢。
-*   **ECDH** —— DH 的一个版本，基于椭圆曲线上点的离散对数问题。它比原始 DH 性能更好，因为它需要更短的密钥。TLS 1.3 等现代协议使用此 DH 变体。
-
-现在,TLS即HTTPS都采用的是ECDH算法来加密消息.
-
-### ch8: 数字证书
-为了便于确定公钥的归属，密钥存储在防篡改的 X.509 数字证书中。X.509 是一种广泛使用的标准，用于将元数据附加到公钥。公钥用户通过检查 X.509 证书来确定公钥的所有者以及公钥是否可信。
-
-TLS 协议使用 X.509 证书来建立加密连接，因此可以使用 `openssl s_client` 命令下载任何公共网站的 X.509 证书。例如，命令 `openssl s_client -servername github.com -connect github.com:443` 会打开一个到 github.com 的 TLS 连接，并打印大量详细信息（超过 100 行文本），包括 X.509 证书和 TLS 连接配置。
-
-X.509 证书中的字段数量可能令人眼花缭乱。幸运的是，作为应用程序开发人员，您只需熟悉以下三种字段：
-
-*   **Subject**——标识公钥及其所有者
-*   **Issuer**——指示证书的创建者
-*   **Validity**——指示证书的有效时间范围
-### ch9: 使用 X.509 证书
-证书颁发的过程如下:
-1. 创建密钥对
-2. 用公钥和metadata创建CSR文件,将CSR文件发送给CA(证书颁发机构)
-3. CA确定该请求是否合法,并验证证书请求者确实是网站的拥有者(例如要求在服务器的指定路径下部署特定的文件,这被称为一个Challenge,请求者只有完成挑战才能获得证书)
-4. 验证完成后CA向服务器颁发证书
-
-总之，证书签名请求 (CSR) 的创建者通过解决 CA 发出的质询来证明其拥有该域名的证书。质询的解决方案证明了请求者拥有 CSR 中所述域名的控制权。常见的质询类型有三种：
-
-*   **Email（电子邮件）**——通过证明能够在域名注册记录中列出的管理电子邮箱地址接收邮件，来证明对域名的控制权。
-*   **HTTP-01**——通过在 CA 指定的 URL 上通过 HTTP 提供质询文件，来证明对域名的控制权。
-*   **DNS-01**——通过更改域名的 DNS 配置，来证明对域名的控制权。
-
-> **注意**：大多数 CA 会对签发证书收取费用。根据 CA 和证书类型的不同，费用从几美元到数千美元不等。运营一个公共 CA 非常复杂，需要专职人员，每年花费数百万美元，因此 CA 会收取费用以覆盖其运营成本。Let's Encrypt (https://letsencrypt.org/) 是一家非营利性 CA，免费提供证书。它成立于 2012 年，旨在提高传输层安全性 (TLS) 在互联网上的普及率。Let's Encrypt 使用 HTTP-01 和 DNS-01 质询来执行域名验证。
-### ch10: TLS
-TLS的前身是SSL(Secure Sockets Layer),其流程如下:
-
-1. Alice（你的浏览器）说“嗨！”，并告诉 Bob（服务器）她懂哪些类型的密码（加密方法）。
-2. Bob 回复他自己的列表，并发送给 Alice 一个证书：一张证明他是谁的数字身份证，并向她提供他的公钥。
-3. Alice 检查这个身份证（使用她信任的证书颁发机构），并使用 Bob 的公钥发回一个共享密钥。
-4. 从那时起，他们使用相同的密钥来加密和解密他们的消息。
-
-由于cracker可以诱骗浏览器使用较弱的加密方法,并能够窃取密钥的部分内容,所以我们对SSL进行了升级,这就是如今的TLS,流程如下:
-1. Alice（你的浏览器）想和 Bob（一个网站）进行安全通信。
-   * 嗨，Bob！我想私下聊聊。以下是我支持的加密方式。
-2. Bob 回复了他的数字证书。
-   * 嗨，Alice！这是我的数字证书，证明我是 Bob。我们用这个加密方式吧。
-3. 他们使用一些巧妙的数学算法（例如椭圆曲线密码学 [ECC]）来协商一个共享密钥，而无需通过网络传输密钥。
-4. 当双方都拥有这个密钥后，他们用它来加密所有通信内容。
-
-其中,第三步是最关键的,其原理如下:
-
-假设 Alice 和 Bob 的密钥是一种颜色。即使有人偷听，他们如何才能决定一种只有他们自己知道的颜色呢？首先，他们约定一个共同的颜色：黄色。这个颜色是公开的，每个人都能看到。
-
-接下来，Alice 选择她自己的秘密颜色：蓝色。她将蓝色与公开的黄色混合，得到绿色。她把这种绿色混合物寄给 Bob。
-
-与此同时，Bob 选择他的秘密颜色：红色。他将红色与同样的公开黄色混合，得到橙色。他把橙色混合物寄给 Alice。
-
-Alice 拿到 Bob 的橙色混合物（黄色+红色）后，加入她自己的秘密蓝色。Bob 拿到 Alice 的绿色混合物（黄色+蓝色）后，加入他自己的秘密红色。尽管他们各自独立地混合，最终却得到了相同的颜色。
-
-任何偷听他们交流的人都只能看到黄色、绿色和橙色。如果不知道 Alice 的蓝色或 Bob 的红色，他们就无法调出最终的共同颜色。这就是 Alice 和 Bob 如何在不泄露秘密的情况下达成一致的方法.
-
-TLS的原理与上文一致,只不过用的是ECC而非颜色.
-
-TLS只需要一方提供证书,而另一方可以是任何设备和用户,但在后端系统中,双方的身份都需要值得信任,这就是**mutual TLS**(mTLS)的来历,客户端和服务器都需要出示证书,确保都值得信赖.
-### ch11: JSON 对象签名和加密
-JOSE(JavaScript Object Signing and Encryption)由四个标准组成:
-1. **JWA（JSON Web Algorithms）** (https://tools.ietf.org/html/rfc7518) 定义了常用加密算法的字符串标识符。例如，基于 SHA-256 哈希函数（第 4 章）的哈希消息认证码 (HMAC) 使用字符串 `HS256` 进行标识。
-2. **JWK（JSON Web Key）** (https://tools.ietf.org/html/rfc7517) 将各种加密算法的密钥（包括私钥、公钥和秘密密钥）表示为 JSON 对象。JWK 标准使用 JWA 定义的标识符。
-3. **JWS** (https://tools.ietf.org/html/rfc7515) 表示必须防止篡改但无需保密的内容。JWS 标准采用 JWA 和 JWK 标准。
-4. **JWE** (https://tools.ietf.org/html/rfc7516) 表示必须防止篡改且必须保密的内容。JWE 标准采用 JWA 和 JWK 标准。
-
-JWA中有以下加密用语:
-*   **数字签名（Digital signatures）**——用于验证消息确实来自声称的发送者且未被篡改的算法。
-*   **消息认证码（Message Authentication Codes, MACs）**——通过使用共享密钥来确保消息完整性和真实性的算法。
-*   **密钥管理（Key management）**——用于在各方之间安全地建立、包装或交换密码学密钥的算法。
-*   **加密（Encryption）**——通过将数据转换为未授权用户无法读取的形式，来保护数据机密性的算法。
-
-JWA确定了上述用语的规范名称,如“A256GCM”表示采用 Galois/Counter 模式的 256 位密钥 AES.
-
-JWK提供了密钥的规范JSON格式,如NIST P-256的格式如下:
-```json
-{
-    "kty": "EC",
-    "crv": "P-256",
-    "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
-    "y": "4EtL6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM",
-    "d": "870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE",
-    "use": "enc",
-    "kid": "1"
-}
-```
-JWS用JSON来规范表示要加密的内容,由三部分组成:
-1. header
-2. payload
-3. signature
-
-签名是对header和payload进行SHA256计算后的结果.
-
-
-JWE由五个组件构成:
-*   **头部（Header）**——包含有关加密的元数据，例如所使用的算法、加密密钥的类型，以及解密载荷所需的任何附加参数。它为处理 JWE 对象提供指令。
-*   **可选的加密密钥（Optional encrypted key）**——使用公钥或共享密钥加密后的内容加密密钥（CEK）。它允许预期的接收者安全地获取 CEK，该密钥用于解密实际数据（载荷）。在某些情况下，如果使用预先商定的方法来派生密钥，则可以省略此项。
-*   **载荷密文（Payload ciphertext）**——正在被加密的实际内容或消息。这可以是任何内容，从文本到像 JSON 这样的结构化数据。载荷使用对称加密算法（如 AES）进行加密。
-*   **认证标签（Authentication tag）**——一种密码学校验和，用于确保 JWE 的完整性和真实性。它验证数据在传输或存储过程中未被篡改。
-*   最后一个组件是初始化向量,但如果加密算法没有用AES,或者说不需要初始化向量就能加密,那么就置为空.
-
-JWT可以是JWS或者JWE对象,但需要满足两个要求:
-* 载荷必须是一个 JSON 对象。
-* 载荷 JSON 可以包含被称为**声明（claims）**的标准字段，例如 `sub`，其被定义为该令牌所属用户的 ID。
-
-JWT 与 JWE 或 JWS 对象的主要区别在于，JWT 对象必须具有 JSON 有效载荷。JWE 和 JWS 的有效载荷可以是任何类型的数据。
-
-![关系图](PixPin_2026-12-10_10-25-47.webp)
-
-如果使用JWS格式的JWT,那么安全性实际上是通过HTTPS实现的,因为任何人截获了该JWT的话,就能直接解码得到payload.所以,只要对方拿到了token,就可以冒充原来的用户,不过,由于对方无法获取服务器的pepper,所以不能自己伪造token.
-### ch12: Single-sign on
-OAuth2有两种方案:
-![隐式授权](PixPin_2026-12-11_08-11-16.webp)
-
-![授权码模式](PixPin_2026-12-11_08-11-45.webp)
-
-隐式授权之所以不安全,是因为Token会经过浏览器转发,在浏览器历史和插件里可能留存记录,导致Token意外泄漏.
-
-在大多数情况下，应用程序使用 JWT 形式的令牌。虽然 OAuth 2 规范没有强制规定特定的令牌格式，但基于 OAuth 2 构建的 OIDC 协议强制要求使用 JWT。因此，由于目前大多数实现都依赖于 OIDC，它们也采用了 JWT。
-
-相对于OAuth2,OIDC引入了一个额外的ID Token,后端将响应码Code和客户端凭据发送给IdP后,IdP除了返回Access Token之外,还会返回一个ID Token,该ID Token用于识别用户到底是谁.
-
->之所以不用Access Token承载用户ID等独特信息,是因为OAuth2没有这样规定.
-### ch13: OpenID Connect
-OAuth2流程中,授权码只在客户端和授权服务器之间流转,而Token只在客户端和后端服务器之间流转,但如果授权码被窃取了,并且用户凭证也被窃取了,那么攻击者就可以获取到Token.
-
-为了解决这个问题,哭护短会在将用户重定向到身份验证之前生成一对数据,称为代码挑战和代码验证.
-
-代码挑战在重定向时会被发给授权服务器,当用户用授权码请求Token时,必须提供正确的代码验证,否则就拒绝这次请求.
-
-上述流程被称为PKCE(Proof Key for Code Exchange).
-
-另一个安全机制是Refresh Token,Refresh Token用于向授权服务器请求Access Token.
-
-问题在于,我们需要确保刷新令牌不能泄露,以下是一些管理刷新令牌的最佳实践，以确保您的应用程序安全并能够抵御攻击：
-
-*   **最小化作用域（Minimize scopes）**：签发作用域受限的刷新令牌，以限制它们提供的访问级别。这样，即使刷新令牌被泄露，损害也被控制在特定、较不敏感的资源范围内。
-*   **实施令牌轮换（Implement token rotation）**：启用刷新令牌轮换，即每次使用旧令牌时都会签发一个新刷新令牌，并立即使先前的令牌失效。这使得攻击者更难重用窃取的令牌，因为令牌在单次使用后就会失效。
-*   **设置过期时间并启用撤销（Set expiration and enable revocation）**：为刷新令牌配置过期时间，并允许授权服务器在检测到可疑活动时撤销它们。这降低了长期滥用的风险，并让您能更好地控制令牌的生命周期。
-### ch14: Passwordless login
-Magic Link流程中,应用生成一个唯一的链接并通过邮件发送给用户,用户点击链接即可进行身份验证.
-
-必须采取以下几项安全预防措施以防止滥用：
-*   **首先，链接应快速过期**——通常在 5 到 15 分钟内——以在链接被拦截时，最大限度地降低未经授权访问的风险。
-*   **其次，电子邮件应包含清晰的品牌标识和熟悉的设计元素**，以便用户识别这是来自您应用程序的合法通信，从而降低网络钓鱼攻击的风险。
-*   **最后，链接绝不应以纯文本形式包含在电子邮件正文中**；它应该只存在于可点击的链接内，以防止意外暴露或泄露。
-
-另一个无密码登录的方式为一次性验证码(OTP),通常为具有五分钟或更短有效期的六位数字,通过邮件或者短信发送.
-
-需要指出的是，尽管 OTP 比静态密码更能增强安全性，但它仍然存在一些漏洞，例如网络钓鱼和中间人攻击。第 15 章将介绍 WebAuthn，这是一种更安全、更防网络钓鱼的身份验证方法。我们将讨论它如何通过使用公钥加密和生物特征或硬件身份验证器来实现无密码身份验证。
-
-### ch15: WebAuthn
-
 ## API Security in Action
 ### ch1: What is API security
-
-## Learn Kubernetes in a Month of Lunches
-### ch1: 开始之前
->但 Kubernetes 是一个庞大的主题，我无法涵盖所有内容。最大的空白在于管理方面。我不会深入探讨集群的设置和管理，因为不同基础设施下的情况各异。如果你计划将云端作为生产环境运行 Kubernetes，那么许多这类顾虑通常已由托管服务妥善解决。如果你想获得 Kubernetes 认证，本书是一个很好的起点，但它无法让你一步到位。Kubernetes 主要有两项认证：Certified Kubernetes Application Developer (CKAD) 和 Certified Kubernetes Administrator (CKA)。本书涵盖了 CKAD 考试大纲约 80% 的内容，以及 CKA 考试大纲约 50% 的内容。
-
-### ch2: Running containers in Kubernetes
->Pod 中的所有容器都属于同一个虚拟环境，因此它们共享同一个网络地址，并可以通过 localhost 进行通信。
-
-![示意图](PixPin_2026-11-24_10-22-11.webp)
-
-Kubernetes 实际上并不运行容器——它将这项工作交给安装在节点上的容器运行时，它可以是 Docker、containerd 或其他更专业的工具。这就是为什么 Pod 是一种抽象：它是 Kubernetes 管理的资源，而容器则由 Kubernetes 之外的机制管理。
-
-首先，kubectl 是一个功能极其强大的工具——作为你与 Kubernetes 的主要交互方式，你会花费大量时间使用它，因此深入了解它的功能至关重要。
-
-
-控制器（controller）是一种 Kubernetes 资源，用于管理其他资源。它与 Kubernetes API 协作，监视系统的当前状态，将其与资源的期望状态进行比较，并执行任何必要的更改。Kubernetes 有许多控制器，但**管理 Pod 的主要控制器是 Deployment**，它解决了刚才提到的问题。如果某个节点离线且你丢失了一个 Pod，Deployment 会在另一个节点上创建替代的 Pod；如果你想扩展 Deployment，只需指定所需的 Pod 数量，Deployment 控制器就会跨多个节点运行它们。
-
-![示意图](PixPin_2026-11-24_10-41-43.webp)
-
-#### yml
-最简单的yml声明就是部署一个Pod:
-```yaml
-# Manifests always specify the version of the Kubernetes API
-# and the type of resource.
-apiVersion: v1
-kind: Pod
-# Metadata for the resource includes the name (mandatory)
-# and labels (optional).
-metadata:
-  name: hello-kiamol-3
-# The spec is the actual specification for the resource.
-# For a Pod the minimum is the container(s) to run,
-# with the container name and image.
-spec:
-  containers:
-    - name: web
-      image: kiamol/ch02-hello-kiamol
-```
-再复杂点就需要包含一个Deployment:
-```yaml
-# Deployments are part of the apps version 1 API spec.
-apiVersion: apps/v1
-kind: Deployment
-# The Deployment needs a name.
-metadata:
-  name: hello-kiamol-4
-# The spec includes the label selector the Deployment uses
-# to find its own managed resources--I’m using the app label,
-# but this could be any combination of key-value pairs.
-spec:
-  selector:
-    matchLabels:
-      app: hello-kiamol-4
-  # The template is used when the Deployment creates a Pod
-  template:
-    # Pods in a Deployment don’t have a name,
-    # but they need to specify labels that match the selector
-    metadata:
-      labels:
-        app: hello-kiamol-4
-    # The Pod spec lists the container name and image
-    spec:
-      containers:
-        - name: web
-          image: kiamol/ch02-hello-kiamol
-```
-由控制器管理的 Pod 具有随机名称，因此您不能直接引用它们。您可以通过控制器或标签来访问它们。
-#### 删除资源
-直接删除pod显然是不行的:
-```bash
-# list all running Pods:
-kubectl get pods
-# delete all Pods:
-kubectl delete pods --all
-# check again:
-kubectl get pods
-```
-因此我们需要删除控制器本身:
-```bash
-# view Deployments:
-kubectl get deploy
-# delete all Deployments:
-kubectl delete deploy --all
-# view Pods:
-kubectl get pods
-# check all resources:
-kubectl get all
-```
-### ch3: 网络连接
-在上一章中，您学习了关于 Pod 的两个重要知识点：Pod 是一个虚拟环境，它由 Kubernetes 分配一个 IP 地址；Pod 是可释放的资源，其生命周期由其他资源控制。如果一个 Pod 想要与另一个 Pod 通信，它可以使用 IP 地址。然而，这存在两个问题：首先，如果 Pod 被替换，其 IP 地址也会改变；其次，没有简单的方法可以找到 Pod 的 IP 地址——它只能通过 Kubernetes API 来发现。
-
-对于可能发生变化的资源，需要一个永久地址，这是一个由来已久的问题——互联网通过 DNS（域名系统）解决了这个问题，将易于理解的名称映射到 IP 地址，Kubernetes 也使用了相同的系统。Kubernetes 集群内置了 DNS 服务器，用于将 Service 名称映射到 IP 地址。
-
-![示意图](PixPin_2026-11-29_19-59-49.webp)
-
-Service 是对 Pod 及其网络地址的抽象，就像 Deployment 是对 Pod 及其容器的抽象一样。Service 拥有自己的静态 IP 地址。当消费者向该地址发出网络请求时，Kubernetes 会将其路由到 Pod 的实际 IP 地址。Service 与其 Pod 之间的连接是通过标签选择器建立的，就像 Deployment 和 Pod 之间的连接一样。
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: sleep-2
-  # Services use the core v1 API.
-  # The name of a Service is used as the DNS domain name.
-# The specification requires a selector and a list of ports.
-spec:
-  selector:
-    app: sleep-2 # Matches all Pods with an app label set to sleep-2.
-  ports:
-    - port: 80
-      # Listens on port 80 and sends to port 80 on the Pod
-```
-Service有几种类型,默认类型为ClusterIP,它会创建一个Cluster范围内的IP地址,任何Node上的Pod都可以访问该地址.
-#### Routing external traffic to Pods
-![示意图](PixPin_2026-11-29_20-15-52.webp)
-
-部署方式:
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: numbers-web
-spec:
-  ports:
-    - port: 8080
-      # The port the Service listens on
-      targetPort: 80
-      # The port the traffic is sent to on the Pod
-  selector:
-    app: numbers-web
-  type: LoadBalancer
-  # This Service is available for external traffic.
-```
-NodePort是另一种Service烈性,不需要外部的负载均衡器,相对来说不太灵活,原理如下:
-![示意图](PixPin_2026-11-29_20-20-14.webp)
-
-#### Routing traffic outside Kubernetes
-将Pod路由到集群外部有几种方法:
-1. 使用ExternalName Service,允许通过Kubernetes中的DNS将本地名称解析为确切的IP地址
-2. 使用ClusterIP 服务类型，但没有标签选择器,因此永远不会匹配任何Pod,而是列出需要监听的IP地址
-
-```yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: numbers-api
-spec:
-  type: ClusterIP
-  # No selector field makes this a headless Service.
-  ports:
-    - port: 80
----
-kind: Endpoints
-# The endpoint is a separate resource.
-apiVersion: v1
-metadata:
-  name: numbers-api
-subsets:
-  - addresses:
-      # It has a static list of IP addresses . . .
-      - ip: 192.168.123.234
-    ports:
-      - port: 80
-      # and the ports they listen on.
-```
-### ch4: 使用 ConfigMap 和 Secret 配置应用程序
-容器中,我们会注入环境变量:
-```yaml
-spec:
-  containers:
-    - name: sleep
-      image: kiamol/ch03-sleep
-      env:
-        # Sets environment variables
-        - name: KIAMOL_CHAPTER
-          # Defines the name of the variable to create
-          value: "04"
-          # Defines the value to set for the variable
-```
-在 Pod 规范中直接设置环境变量对于简单的配置来说没问题，但实际应用通常有更复杂的配置需求，这时就需要使用 ConfigMap。
-
-ConfigMap和Pod之间是多对多的关系,可以随意使用,相互独立:
-![示意图](PixPin_2026-11-30_19-58-37.webp)
-
-除了用kubectl指定ConfigMap字面值,我们也可以将env文件注入到某个ConfigMap中:
-
-![示意图](PixPin_2026-11-30_20-02-11.webp)
-
-其中,cm是configmap的缩写.
-
-#### secrets
-对于敏感数据,k8s提供了secrets,创建方法和configmap类似,但k8s会尽量避免泄露:
-![示意图](PixPin_2026-11-30_20-09-48.webp)
-
-### ch5: Storing data with volumes, mounts, and claims
-如果容器内的应用崩溃，容器退出，Pod 将启动一个替代容器。新容器将使用容器镜像中的文件系统和一个新的可写层，而之前容器在其可写层中写入的所有数据都将丢失。
-
-volumeMounts可以选择与特定的Pod绑定(当Pod被替换后就会失效),也可以选择通过HostPath的方式挂载到特定节点的磁盘中,在该节点上运行的所有Pod都可以继承这个volume(这确实不够安全).
-
-但在多节点集群中(如果不是多节点反而奇怪了),我们还使用上述挂载方式的话,就需要Pod始终运行在同一节点上,显然,如果节点离线了,数据就丢失了,这同样是不可行的.
-
-```yaml
-spec:
-  # This is an abridged Pod spec;
-  containers:
-    # the full spec also contains a configMap volume mount.
-    - image: nginx:1.17-alpine
-      name: nginx
-      ports:
-        - containerPort: 80
-      volumeMounts:
-        - name: cache-volume
-          mountPath: /data/nginx/cache
-          # The proxy cache path
-  volumes:
-    - name: cache-volume
-      hostPath:
-        # Using a directory on the node
-        path: /volumes/nginx/cache
-        # The volume path on the node
-        type: DirectoryOrCreate
-        # creates a path if it doesn’t exist
-```
-
-为了存储集群范围的数据,可以从任意节点访问一个volume,我们可以使用PersistentVolume(PV)和PersistentVolumeClaims,它同样也是一个Kubernetes对象,需要通过yml文件声明:
-
-```yaml
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: pv01
-  # A generic storage unit with a generic name
-spec:
-  capacity:
-    storage: 50Mi
-    # The amount of storage the PV offers
-  accessModes:
-    - ReadWriteOnce
-    # How the volume can be accessed by Pods
-    # It can only be used by one Pod.
-  nfs:
-    # This PV is backed by NFS.
-    server: nfs.my.network
-    # Domain name of the NFS server
-    path: "/kubernetes-volumes"
-    # Path to the NFS share
-```
-- Pod 是对计算层的抽象，Service 是对网络层的抽象。在存储层，抽象概念是 PersistentVolume (PV) 和 PersistentVolumeClaims。
-
-Pod不能直接使用PV,而是要通过PVC来声明它,Kubernetes负责将PVC与PV进行匹配,PVC和PV之间是一对一的,但多个Pod可以声明同一个PVC.
-
-**如果要让PV持久化,就需要将其部署到云平台或者本地的存储集群上.**
-
-- 我一开始还以为Kubernetes能够牛到随便迁移数据,看来还是太过于神化它了.
-
-### ch6: 扩展应用程序
-![deploy](PixPin_2026-12-06_11-04-07.webp)
-
-大多数情况下，您会使用 Deployment 来描述您的应用程序；Deployment 是一个控制器，用于管理 ReplicaSet，而 ReplicaSet 又是一个控制器，用于管理 Pod。您可以直接创建 ReplicaSet 而不是使用 Deployment:
-```yaml
-apiVersion: apps/v1
-kind: ReplicaSet
-metadata:
-  name: whoami-web
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: whoami-web
-  template:
-    # The spec is almost identical to a Deployment.
-    # The selector for the ReplicaSet to find its Pods
-    # The usual Pod spec follows.
-```
-
->Kubernetes 中网络和计算之间的抽象化使得扩展变得如此轻松。此时此刻，您或许会感到一丝欣喜——所有复杂的概念突然变得清晰明了，您也明白了资源分离是如何促成一些强大功能的。这就是扩展的核心：您可以运行任意数量的 Pod，它们都位于同一个 Service 之后。当消费者访问 Service 时，Kubernetes 会将负载分配到各个 Pod 上。
-
-ReplicaSet 仍然是扩展机制：当您增加或减少 Deployment 中的副本数时，它只会更新 ReplicaSet。Deployment 本身就是部署机制，它通过多个 ReplicaSet 来管理应用程序更新。
-
-如果只是增减pod数量,那么deployments仍然会复用原来的ReplicaSet,但如果更改的Pod内部的标签和内容,那么就会启用新的ReplicaSet,老的ReplicaSet会暂停运行.
-
-如果您的应用程序需要扩展性和存储，您可以使用其他类型的控制器。在本章的剩余部分，我们将介绍 DaemonSet；最后一种类型是 StatefulSet，它很快就会变得复杂，我们将在第 8 章中详细讲解。DaemonSet 和 StatefulSet 都是 Pod 控制器，虽然它们的使用频率远低于 Deployment，但您需要了解它们的功能，因为它们支持一些强大的模式。
-
-### ch7: 使用多容器 Pod 扩展应用程序
-Pod 中的容器共享网络，因此每个容器都拥有相同的 IP 地址——Pod 的 IP 地址。多个容器可以接收外部流量，但它们需要监听不同的端口，而 Pod 内的容器可以使用 localhost 地址进行通信。每个容器都有自己的文件系统，但它可以挂载 Pod 中的卷，因此容器可以通过共享相同的挂载点来交换信息。
-
-![示意图](PixPin_2026-12-07_10-13-31.webp)
-
-### ch8: Running data-heavy apps with StatefulSets and Jobs
-“数据密集型（Data heavy）”并不是一个非常科学的术语，但本章探讨的是运行一类不仅是有状态的，而且对如何使用状态有着严苛要求的应用程序。数据库就是这类应用程序的一个例子。它们需要跨多个实例运行以实现高可用性，每个实例都需要一个本地数据存储以实现快速访问，并且这些独立的数据存储需要保持同步。数据有其自身的可用性要求，你需要定期运行备份，以防最终故障或数据损坏。其他数据密集型应用程序，如消息队列和分布式缓存，也有类似的需求。
-
-StatefulSet 是一种具有可预测管理特性的 Pod 控制器：它允许您在稳定的框架内大规模运行应用程序。部署 ReplicaSet 时，它会创建名称随机的 Pod，这些 Pod 无法通过域名系统 (DNS) 单独寻址，并且会并行启动它们。而部署 StatefulSet 时，它会创建名称可预测的 Pod，这些 Pod 可以通过 DNS 单独访问，并且会按顺序启动它们；第一个 Pod 必须启动并运行后，第二个 Pod 才会创建。
-
-Pod 仍然由控制器管理，但其管理方式比 ReplicaSet 更可预测。Pod 按顺序从 0 到 n 创建；如果您缩减 StatefulSet 的规模，控制器将按相反的顺序删除它们，从 n 开始向下逐个删除。如果您删除一个 Pod，控制器将创建一个替代 Pod。它将与原始 Pod 具有相同的名称和配置，但它是一个全新的 Pod。
-
-- 自然,持久化数据还是通过PVC实现的
-
-
-对于数据密集型应用来说,我们可以使用另一类Pod控制器-Job:
-```yaml
-apiVersion: batch/v1
-kind: Job
-# Job is the object type.
-metadata:
-  name: pi-job
-spec:
-  template:
-    spec:
-      # The standard Pod spec
-      containers:
-        - name: pi
-          # The container should run and exit.
-          image: kiamol/ch05-pi
-          command: ["dotnet", "Pi.Web.dll", "-m", "console", "-dp", "50"]
-      restartPolicy: Never
-      # If the container fails, replace the Pod.
-```
-
-Job常用于管理一次性、有限生命周期的任务,当指定数量的任务成功执行完毕后自动退出.
-
-![示意图](PixPin_2026-12-08_15-12-27.webp)
-
-CronJob是一个定期创建Job的控制器:
-```yaml
-apiVersion: batch/v1beta1
-kind: CronJob
-metadata:
-  name: todo-db-backup
-spec:
-  schedule: "*/2 * * * *"
-  # Creates a Job every 2 minutes
-  concurrencyPolicy: Forbid
-  # Prevents overlap so a new Job won’t be
-  # created if the previous one is running
-  jobTemplate:
-    spec:
-      # job template...
-```
-
->如果使用云数据库(如AWS的托管Postgres),就没有以上这些烦恼的配置问题了
-### ch9: 使用 Rollout 和 Rollback 管理应用发布
-如题所述,由于全是命令行操作,所以跳过.
-### ch10: Helm
-尽管 Kubernetes 非常庞大，但它本身并不能解决所有问题；一个庞大的生态系统填补了这些空白。其中一个空白就是应用程序的打包与分发，而解决方案就是 Helm。你可以使用 Helm 将一组 Kubernetes YAML 文件组合成一个工件（artifact），并在公共或私有仓库中共享。任何有权访问该仓库的人都可以通过一条 Helm 命令来安装这个应用。该命令可能会部署一整套相关的 Kubernetes 资源，包括 ConfigMap、Deployment 和 Service，并且你可以在安装过程中自定义配置。
-
-Helm通过Chart来统一管理一套yaml文件,通过变量注入的方式实现动态打包,同时,应用的回滚与更新上,比起Rollout机制也好上了太多太多.
-### ch11: App development
-
-## Fine-Tuning AI
-### ch1: From Generalist to Specialist
-风险不仅仅在于数据或提示内容，还在于元数据。请注意，即使 API 提供商不查看或泄露您的数据，他们仍然知道您发送请求时的身份、请求的大小以及您正在进行的工作。
-
-诸如《通用数据保护条例》(GDPR)之类的法规也会使问题更加复杂。如果用户要求删除其数据，您可以从您的基础设施中移除这些数据，但如果您曾使用这些数据来调用第三方模型呢？您如何保证这些数据已从他们的服务器上删除？
-
-当您拥有模型的所有权时，您就拥有完整的溯源权。您可以准确地展示您用于微调模型的数据。您可以记录所有传递给模型进行推理的数据，并根据需要删除这些数据。如果需要，你可以使用干净的数据集重新训练模型。
-### ch2: Model Architectures
-对于微调而言，这一点至关重要，因为前馈神经网络（FFN）层捕获了模型深层知识的很大一部分。在诸如 LoRA之类的技术中，我们可以向这一层注入知识。最终，如果你能够构建一个心理模型，让注意力层专注于“关注什么”，而 FFN 则负责“如何处理它”，那么你就能在理解如何以及在何处应用自定义自适应方面获得巨大的优势。
-#### Grouped Query Attention
-对于MHA来说,KV Cache会称为一个显著的内存瓶颈:
-![示意图](PixPin_2026-11-23_11-40-03.webp)
-
-GQA将查询头部进行分组来平衡内存占用,每个组共享K和V投影,如果每个组有两个Q,那么就能减少一半的KV cache,如果有4个Q,那就减少到原来的四分之一,如此一来就能显著提高推理速度,并降低内存需求,缺点在于注意力会分散,每个Q之间的差别会变小.
-#### Mistral and Mixtral
-Mistral 7B 于 2023 年 9 月发布，它证明，即使是相对较小的模型（仅 7B）也能在基准测试中与规模大得多的模型相媲美。这得益于几项关键创新。
-
-##### Sliding Window Attention
-如果每个 token 都必须查看其他所有 token（包括自身），那么查找次数将呈平方级增长。对于 2 个 token，需要进行 2 次 2 token 的比较，即 4 次查找。对于 10 个 token，查找次数将达到 100 次。对于 1000 个 token，查找次数将达到 100 万次！如果上下文窗口大小为 12.8 万个 token，那么窗口会变得多大？
-
-Mistral 引入了一个滑动窗口，其中每个词元仅直接关联到之前的 4096个词元.
-
-一开始会认为上下文窗口之外的信息会丢失,但在多层堆叠中,如果上下文窗口大小是4,第三层能够看到第二层的4个token,但这4个token中每一个都来源于第一层的4个token,如此一来,注意力不断延申,从而确保一个token能够看的足够远:
-![示意图](PixPin_2026-11-23_11-53-40.webp)
-
-- 问题在于这需要堆叠的层度足够深,位于中间的token能够迅速获取全局视野,但两边的token注意力有限.
-
-##### Mixture of Experts and Sparseness
->尽管 Llama 4 可能是广泛采用混合专家模型（mixture of experts, MoE）的最著名模型，但 Mixtral 引入了该架构的一种变革性版本——稀疏混合专家模型（sparse mixture of experts, SMoE）。
-
-在MoE中,FFN层被多个专家FFN取代,训练代码中包含一个路由器,它学习如何将token分配给特定的FFN.
-
-SMoE更为特殊,它并非将 token 传递给所有专家，然后再对输出进行加权，而是只选择两位专家，然后对输出进行加权。
-#### Tokenizers and Embeddings
-最常见的分词算法是字节对编码（byte pair encoding, BPE），这是一种最初为数据压缩而开发的方法。
-
-BPE 的工作流程如下：
-1. 从单个字符的词汇表开始，每个字符由一个字节表示。
-2. 统计训练语料库中所有相邻的字符对。
-3. 将出现频率最高的一对合并为一个新的 token。
-4. 重复此过程，直到词汇表达到所需的大小。
-
-像 Llama 这样的现代模型使用了旋转位置编码（rotary position embeddings, RoPE），它通过在嵌入空间中进行旋转这一创新技术来编码位置。RoPE 的关键优势在于，它允许模型泛化到比训练时更长的序列，同时将质量下降降至最低。
-
-为了对位置进行编码，RoPE 并没有像通常那样在表示位置的词嵌入向量上添加一个固定值，而是通过旋转嵌入向量来实现。因此，在序列中每向前移动一步，其思路都是将该词的向量旋转一个特定的角度。如果我们把这个角度记为 θ，那么第一个词嵌入向量旋转 θ，第二个旋转 2θ，第三个旋转 3θ，依此类推。随着我们沿着序列向下移动，嵌入向量会以可预测且可计算的方式偏离位置 0:
-![工作原理](PixPin_2026-11-23_12-31-53.webp)
-
-### ch3: 准备
-要微调一个 70 亿权重的模型，我们需要计算训练期间将使用的显存量，这首先要考虑模型权重。由于权重数量高达 70 亿，它们将直接影响显存使用量。我们首先需要确定的是，根据权重的精度，它们需要存储多少显存。在技术文档中，你会看到几种不同的精度方法，但最常见的有：
-* **FP32** (32-bit floating point) = 每个参数 4 bytes，共 28 GB (28B bytes)
-* **FP16** (16-bit floating point) = 每个参数 2 bytes，共 14 GB (14B bytes)
-* **BF16** (16-bit floating point) = 每个参数 2 bytes，共 14 GB (14B bytes)
-* **INT8** (8-bit quantized) = 每个参数 1 byte，共 7 GB (7B bytes)
-* **INT4** (4-bit quantized) = 每个参数 0.5 bytes，共 3.5 GB (3.5B bytes)
-
->虽然 FP16 和 BF16 的大小相近，但它们可以处理的数据范围却有所不同。现代NVIDIA 技术栈通常更倾向于使用 BF16。
-
-在反向传播中,针对每一个参数都需要计算梯度,从而会让内存占用翻倍.
-
->我们将在第 7 章探讨一种名为 LoRA 的微调技术，它并非使用所有参数，而只使用其中的一小部分。例如，如果它只使用 1% 的参数，那么参数需要 0.14 字节，梯度也需要 0.14 字节。这非常少，即使在只有 8 GB 显存的 GPU 上也能实现。因此，您就能明白为什么它如此流行了！
-
-机器学习和微调的必要环节之一是使用优化器。Adam 优化器是微调中非常常用的一种。优化器的目标是利用我们之前提到的梯度来更新参数，确定参数需要移动的方向和幅度，从而提高其工作效率（即“学习”）。Adam 优化器需要为每个参数额外存储两个值：运行均值和运行方差。这些值的存储精度至少应与训练权重的精度相同。对于 16 位精度的完整微调，这意味着每个值需要 2 个字节来存储，因此每个可训练参数需要 4 个字节。所以，**对于一个 70 亿模型的完整微调，仅优化器就需要额外 28 GB 的空间！**如果使用完整的 32 位精度，则需要 56 GB！
-
-另外一个容易被忽略的地方则是激活值,我们需要记录前向传播中每一层的输出,以便在反向传播中用于计算梯度,激活值的占用大小与batch的大小成正比,70亿模型的激活值占用可以视为2-4GB.
-
-因此,累计的内存占用如下:
-| 组件               | 内存（约） |
-| :----------------- | :--------- |
-| 模型权重 (FP16)    | 14 GB      |
-| 梯度（FP16）       | 14 GB      |
-| 优化器状态（FP32） | 56 GB      |
-| 激活值             | 2 GB       |
-| 总计               | 86 GB      |
-
-这超过了任何单个消费级 GPU 的内存容量。即使是 80 GB 的 A100（机器学习领域的明星级显卡），如果没有进行积极的优化，也会难以胜任。撰写本文时，这些 GPU 的单价约为 14,000 美元。
-
-但是,如果我们不进行全面微调,而是使用LoRA,那么内存占用如下:
-| 组件               | 内存（约） |
-| :----------------- | :--------- |
-| 模型权重 (FP16)    | 14 GB      |
-| LoRA 适配器权重    | 0.14 GB    |
-| 梯度（FP16）       | 0.14 GB    |
-| 优化器状态（FP32） | 0.56 GB    |
-| 激活值             | 2 GB       |
-| 总计               | 17 GB      |
-
-现在，我们进入了消费级 GPU 的内存使用范围，例如配备 24 GB 显存的 RTX 4090，其价格约为 A100 的十分之一。
-
-如果换成QLoRA,能够再压缩一半:
-| 组件                 | 内存（约） |
-| :------------------- | :--------- |
-| 模型权重（4 位量化） | 3.5 GB     |
-| LoRA 适配器权重      | 0.14 GB    |
-| 梯度（FP16）         | 0.14 GB    |
-| 优化器状态（FP32）   | 0.56 GB    |
-| 激活值               | 2 GB       |
-| 总计                 | 7 GB       |
-
-这仅占用 8 GB 的显存。配备 8 GB 显存的 GPU 的价格通常只有 24 GB 版本（例如之前提到的 RTX 4090）的十分之一。我见过它们在商店里的售价在 100 到 200 美元之间。这更容易管理，而且在 Google Colab 的免费套餐中也可以使用（配备 16 GB 显存的 T4 GPU）。
-#### 市场
-旗舰产品是配备24GB显存的4090,官方零售价为1400美元,虽然价格不菲，但想想它比几年前的数据中心专用显卡还要强大。
-
-AMD的生态不如NVIDIA成熟,毕竟Flash Attention、bitsandbytes 以及 Hugging Face 堆栈的部分技术最初都是由 NVIDIA 开发的,不能用CUDA是极大的硬伤.
-
-至于Apple的Silicon,是有一点说法的,它的CPU和GPU集成同一颗芯片上,而不是作为独立显卡,内存为128GB的M4 MAX比A100更加可观.但是苹果的GPU吞吐量不行,计算速度太慢,而且不能用CUDA,有兼容性问题.
-#### 多GPU
-如果模型过大,我们就必须使用多个GPU来训练,有两种方法:
-1. 数据并行(Data parallelism)
-   1. 将模型整个复制到每个GPU上,并将batch分配到各个GPU,从而加快训练速度
-2. 模型并行(Model parallelism)
-   1. 有时根据具体方法，也被称为 tensor parallelism 或 pipeline parallelism。
-   2. 将模型本身分布在多个GPU上,不同的层，甚至同一层的不同部分，都位于不同的 GPU 上。这使得您可以训练那些规模过大而无法在单个 GPU 上运行的模型。
-   3. 虽然设置起来更复杂，并且通信开销较大，但这是在硬件资源有限的情况下处理真正大型模型的唯一方法。
-#### 技术栈
-首选Linux或者Windows,Python和PyTorch(GPU)是必备的,然后使用Hugging Face提供的Transformers库,Accelerate,Datasets和PEFT,以及用于QLoRA的Bitsandbytes库,用于SFT的TRL.
-
-安装命令如下:
-```bash
-pip install transformers peft bitsandbytes trl accelerate datasets wandb sentencepiece protobuf
-```
-#### 其他平台
-除了Google的Colab外,我们还可以使用:
-1. Kaggle Notebooks: 每周配额为30个小时
-2. Lambda Labs: 能够完全掌控开发环境
-3. RunPod: GPU租赁市场
-4. Vast.ai: 类似Uber的GPU租赁平台
-5. DigitalOcean: 由AMD提供ROCm芯片
-
-### ch4: 数据挖掘
-你可以通过代码访问和下载这些huggingface上的数据：
-
-| 数据集名称         | 中文名称       | 规模与特点                                                                                                                | 典型应用场景 / 核心优势                                                                    |
-| :----------------- | :------------- | :------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
-| **Alpaca-cleaned** | Alpaca 清理版  | 包含 52,000 个指令-响应对的精简版本。                                                                                     | 常用于对资源占用量要求较低的通用指令调优。                                                 |
-| **OpenOrca**       | OpenOrca       | 大规模数据集（约 100 万个示例），专注于**思维链推理 (CoT)**。利用 GPT-4 和 GPT-3.5 生成的“解释轨迹”教导模型逐步解决问题。 | 训练模型具备逐步推理和得出答案的逻辑能力。                                                 |
-| **UltraChat 200k** | UltraChat 200k | 提供 200,000 个对话。                                                                                                     | 多轮对话调优的行业标准。                                                                   |
-| **Dolly-15k**      | Dolly-15k      | 高质量的人工整理数据集。采用 **CC BY-SA 3.0** 许可发布。                                                                  | 与模型生成的数据集不同，它是少数几个适用于纯商业“洁净室”（Clean-room）应用的可行选择之一。 |
-
-Kaggle 数据集也很有价值，因为它们经过预先筛选，适用于特定的预测任务，符合其发布时所参加的 Kaggle 竞赛的规则。即使竞赛结束后，这些数据集仍然可以作为 LLM 的高质量训练集。
-
-### ch5: Synthetic Data
->第四章介绍了收集和清洗真实世界数据的策略。但是，如果您已经用尽了这些策略，仍然没有足够的数据来有效地训练模型，该怎么办呢？也许您的领域非常专业，以至于没有公开的数据集；又或许您需要的数据受到隐私法规的保护（例如真实的患者问诊或金融交易记录），即使您拥有这些数据，也无法用于训练！
-
-核心思想很简单：使用一个功能强大的大型模型（“教师”）生成训练样本，供一个规模较小、成本较低的模型（“学生”）学习。教师模型已经知道如何回答医学问题、撰写法律分析或调试代码。你不需要它学习任何新知识。你只是要求它以结构化的形式大规模地展示它已知的知识，然后你可以将这些知识迁移到一个可以进行微调的小型模型中。
-
-更好的方法是对真实数据进行上采样。通过在训练集中重复 3-4 次真实样本，使模型看到它们的频率相应增加，从而消除对合成数据的偏向。这样，600 个重复的真实样本和 850 个合成样本的组合，使真实数据的占比接近 40%。这足以在保持合成数据广度的同时，将模型锚定在真实和合成数据上。
-### ch6: 准备用于微调的数据集
-介绍了如何处理数据的格式(如ChatML)
-### ch7: 自适应机制
->让我们从最直接的方法开始。假设您有一个完整的预训练模型；例如，假设您正在使用 Gemma 4 E4B 数据集，并且您希望教会它以特定风格回答医学问题。最直接的做法是更新模型中的每个参数：输入所有训练数据，计算损失，然后将损失反向传播到所有权重。这就是微调。你从预训练的权重开始，然后进行调整。这种方法有效，自机器学习诞生以来一直是标准方法。但在现代模型和语言的规模下，它会产生一系列问题，从不便到彻底无法接受。
-
-第一个是内存问题,训练模型比运行模型需要的内存要多得多,以16位精度微调一个8B小模型就要70GB的显存,也远超过了消费级GPU的能力范围.
-
-第二个问题是灾难性遗忘,为了优化特定任务而更新模型中的每个权重的话,会覆盖基础模型的参数,以致于在特定任务上的表现也变得差劲.
-
-如果使用参数高效微调(Parameter Efficient Fine-Tuning,PEFT),那么我们就能在不增加成本的情况下,实现与完整微调相当的效果.
-
-PEFT只会更新一小部分参数,其余的参数保持冻结状态,有几种实现方法:
-1. Prefix tuning: 在每个Transformer层的输入前加一层前缀向量,只训练这些向量,但这些向量会占用模型的上下文窗口,所以已经被LoRA取代
-2. Adapters: 在Transformer 的现有层之间插入小型、可训练的瓶颈层,但这会影响数据的流动速度,增加推理延迟,所以也被LoRA取代
-3. LoRA(Low-Rank Adaptation): 主流的PEFT方法,在现有权重的基础上添加一组可训练权重,在推理时会被合并到基础模型中,不会增加延迟.
-
-#### LoRA
->LoRA于2021年发布的微软论文提出,证明，只需训练0.01% 的权重，即可对具有 1750 亿个参数的 GPT-3 进行微调，其结果与完全微调的结果相当。
-
-数学原理是将参数矩阵W的更新值视为ΔW,尽管这个W的维度很高,但我们可以利用矩阵乘法用两个矩阵A和B相乘得到该ΔW,换句话说,只需要训练AB两个矩阵,就能合成ΔW,再将其加回到W上进行更新即可.
-
-原始论文只关注了注意力投影层的微调,但实践表明,对所有线性层进行微调(包括FFN部分)的效果会更好.
-
-秩（r）可能是 LoRA 最重要的超参数。它控制着适配器的容量，以及更新实际上能编码多少信息。更高的秩意味着更多的可训练参数，但代价是更多的内存和计算消耗。较低的秩意味着更小、更便宜、更快，但对于你的需求来说可能不够有效。与所有事情一样，这里需要权衡取舍。
-
-*   **Rank = 8**：对于简单任务来说是一个合理的起点。这包括调整语气、转移风格，或者在模型已经对该领域有相当扎实的基础知识的小型数据集上进行微调。
-*   **Rank = 16 到 32**：这是大多数任务的典型最佳区间（Sweet spot）。对于医疗问答项目，我会从 16 左右的秩开始。这有助于模型满足学习特定回答风格以及一些领域特定模式的要求。Gemma 4 E4B 已经具备对语言和医学术语的基本理解，因此我们可以在此基础上进行构建。
-*   **Rank = 64 到 128**：对于需要模型学习大量新知识的复杂任务，需要更高的秩。这通常用于微调像新编程语言这样的内容，或者适应具有独特词汇的高度专业化领域（模型以前很少见到的内容）。即便如此，LoRA 可能也不够，但这依然是一个很好的起点。
-*   **Rank = 256+**：再往上，256 以上的秩实际上已经逼近全量微调的容量，且很少有必要。如果你发现自己需要使用这个级别的秩，那很可能不如直接进行全量微调。
-
-**Alpha (α)** 参数控制 LoRA 更新对模型最终输出的影响程度。应用的缩放比例是 alpha 除以秩 (α/r)，这意味着 alpha 和秩实际上是协同工作的。
-
-常规做法是将 alpha 设置为秩的两倍。因此，如果你使用的是秩 16，请将 alpha 设置为 32。这将给出一个为 2 的缩放因子；在训练过程中，你应该随时间调整学习率，而不是去调优 alpha。我们稍后会进一步探讨这一点。
-
-QLoRA通过量化来解决LoRA仍然占用过大的问题,例如共享GPU和CPU内存,采用4位编码,可以将显存需求降到最低
-
-另一种微调方法称为权重分解低秩自适应(DoRA,Weight-Decomposed Low-Rank Adaptation),在应用LoRA更新前,先将权重矩阵进行分解,大约能提升一点点性能
-### ch8: The Training Loop
-介绍了一下训练的基本流程和注意事项.
-### ch9: Using the Adapter
-
-
-## Understanding Compression
-### ch1: 介绍
-
-数据压缩的原理只有两个基础概念:
-* 减少数据中唯一符号的数量（使用尽可能小的“字母表”）。
-* 用更少的比特编码更高频的符号（给最常见的“字母”分配最少的比特）。
-
-六十年的压缩研究可以归结为两点。数据压缩中的每一种算法都专注于完成这两件事中的一件。它通过打乱或减少符号数量来改变数据，使其更易于压缩；或者利用某些符号比其他符号更常见的事实，用更少的比特对更常见的符号进行编码。
-
-### ch3: Breaking Entropy
-![Shannon Formula](PixPin_2026-12-07_12-19-19.webp)
-
-由于概率都小于1,所以最终的和为负数,经过`-`反转后得到正数,这就是表示该数据集所需的比特数(向上取整).
-
-因此,熵通常表示为了生成最小版本的数据集，平均每个符号所需的最小比特数。
-
-| 概率集 P(G)                    | 熵 H(G) | 说明（对于 1000 个符号）               |
-| :----------------------------- | :------ | :------------------------------------- |
-| `[0.001, 0.002, 0.003, 0.994]` | 0.06    | 994 个符号相同                         |
-| `[0.25, 0.25, 0.003, 0.497]`   | 1.53    | 497 个符号相同                         |
-| `[0.1, 0.1, 0.4, 0.4]`         | 1.72    | 800 个符号由两个符号平均分配           |
-| `[0.1, 0.2, 0.3, 0.4]`         | 1.84    | 其中一个符号占主导地位，但优势并不明显 |
-| `[0.25, 0.25, 0.25, 0.25]`     | 2       | 每个符号出现 250 次                    |
-
-如果某个符号出现的概率过大,数据就会具有一致性,熵就比较低.
-
-香农定律并不是无法打破的,如果数据的排列具有某种特定的关系,我们就可以通过增量表示或者对符号进行分组来缩减符号规模,从而用小于熵的位数来表示数据
-### ch4: 变长编码
-我们可以通过对某些符号使用比其他符号更少或更多的比特进行编码来节省比特，但当数据集中存在重复符号时，这种方法效果不佳。而现实生活中的数据集充满了重复项。
-
 
 ## Build a DeepSeek Model
 - 苦等一个月,希望能有收获
@@ -795,6 +20,8 @@ DeepSeek 的关键架构创新在于用更高效、更强大的替代方案替�
 除了这些架构上的改变，DeepSeek 还引入了先进的训练和效率提升技术。多标记预测 (MTP)——一种最初由 Meta 研究人员提出并被 DeepSeek 采用的辅助训练技术——提高了学习和推理速度；而 8 位浮点格式 (FP8) 量化则解决了计算效率和资源利用率的问题。
 
 ### ch2: 使用KV Cache
+非常详细的介绍了KV Cache的使用背景和基本原理,推荐阅读.
+
 
 ## Learning eBPF 
 ### ch1: 介绍eBPF
@@ -892,6 +119,37 @@ Linux中的链接分为Soft Link(也叫符号链接)和Hard Link.
 #### 原理
 
 # 先放着
+## Understanding Compression
+### ch1: 介绍
+
+数据压缩的原理只有两个基础概念:
+* 减少数据中唯一符号的数量（使用尽可能小的“字母表”）。
+* 用更少的比特编码更高频的符号（给最常见的“字母”分配最少的比特）。
+
+六十年的压缩研究可以归结为两点。数据压缩中的每一种算法都专注于完成这两件事中的一件。它通过打乱或减少符号数量来改变数据，使其更易于压缩；或者利用某些符号比其他符号更常见的事实，用更少的比特对更常见的符号进行编码。
+
+### ch3: Breaking Entropy
+![Shannon Formula](PixPin_2026-12-07_12-19-19.webp)
+
+由于概率都小于1,所以最终的和为负数,经过`-`反转后得到正数,这就是表示该数据集所需的比特数(向上取整).
+
+因此,熵通常表示为了生成最小版本的数据集，平均每个符号所需的最小比特数。
+
+| 概率集 P(G)                    | 熵 H(G) | 说明（对于 1000 个符号）               |
+| :----------------------------- | :------ | :------------------------------------- |
+| `[0.001, 0.002, 0.003, 0.994]` | 0.06    | 994 个符号相同                         |
+| `[0.25, 0.25, 0.003, 0.497]`   | 1.53    | 497 个符号相同                         |
+| `[0.1, 0.1, 0.4, 0.4]`         | 1.72    | 800 个符号由两个符号平均分配           |
+| `[0.1, 0.2, 0.3, 0.4]`         | 1.84    | 其中一个符号占主导地位，但优势并不明显 |
+| `[0.25, 0.25, 0.25, 0.25]`     | 2       | 每个符号出现 250 次                    |
+
+如果某个符号出现的概率过大,数据就会具有一致性,熵就比较低.
+
+香农定律并不是无法打破的,如果数据的排列具有某种特定的关系,我们就可以通过增量表示或者对符号进行分组来缩减符号规模,从而用小于熵的位数来表示数据
+### ch4: 变长编码
+我们可以通过对某些符号使用比其他符号更少或更多的比特进行编码来节省比特，但当数据集中存在重复符号时，这种方法效果不佳。而现实生活中的数据集充满了重复项。
+
+
 ## Computer Networks: A Systems Approach
 ## INTRODUCTION TO COMPUTER ORGANIZATION: ARM
 ### ch1: 基础介绍
@@ -2659,7 +1917,353 @@ Passkeys是存储在用户设备或者密码管理器中的安全凭据,它基�
 
 
 # 基础
+## Learn Kubernetes in a Month of Lunches
+### ch1: 开始之前
+>但 Kubernetes 是一个庞大的主题，我无法涵盖所有内容。最大的空白在于管理方面。我不会深入探讨集群的设置和管理，因为不同基础设施下的情况各异。如果你计划将云端作为生产环境运行 Kubernetes，那么许多这类顾虑通常已由托管服务妥善解决。如果你想获得 Kubernetes 认证，本书是一个很好的起点，但它无法让你一步到位。Kubernetes 主要有两项认证：Certified Kubernetes Application Developer (CKAD) 和 Certified Kubernetes Administrator (CKA)。本书涵盖了 CKAD 考试大纲约 80% 的内容，以及 CKA 考试大纲约 50% 的内容。
 
+### ch2: Running containers in Kubernetes
+>Pod 中的所有容器都属于同一个虚拟环境，因此它们共享同一个网络地址，并可以通过 localhost 进行通信。
+
+![示意图](PixPin_2026-11-24_10-22-11.webp)
+
+Kubernetes 实际上并不运行容器——它将这项工作交给安装在节点上的容器运行时，它可以是 Docker、containerd 或其他更专业的工具。这就是为什么 Pod 是一种抽象：它是 Kubernetes 管理的资源，而容器则由 Kubernetes 之外的机制管理。
+
+首先，kubectl 是一个功能极其强大的工具——作为你与 Kubernetes 的主要交互方式，你会花费大量时间使用它，因此深入了解它的功能至关重要。
+
+
+控制器（controller）是一种 Kubernetes 资源，用于管理其他资源。它与 Kubernetes API 协作，监视系统的当前状态，将其与资源的期望状态进行比较，并执行任何必要的更改。Kubernetes 有许多控制器，但**管理 Pod 的主要控制器是 Deployment**，它解决了刚才提到的问题。如果某个节点离线且你丢失了一个 Pod，Deployment 会在另一个节点上创建替代的 Pod；如果你想扩展 Deployment，只需指定所需的 Pod 数量，Deployment 控制器就会跨多个节点运行它们。
+
+![示意图](PixPin_2026-11-24_10-41-43.webp)
+
+#### yml
+最简单的yml声明就是部署一个Pod:
+```yaml
+# Manifests always specify the version of the Kubernetes API
+# and the type of resource.
+apiVersion: v1
+kind: Pod
+# Metadata for the resource includes the name (mandatory)
+# and labels (optional).
+metadata:
+  name: hello-kiamol-3
+# The spec is the actual specification for the resource.
+# For a Pod the minimum is the container(s) to run,
+# with the container name and image.
+spec:
+  containers:
+    - name: web
+      image: kiamol/ch02-hello-kiamol
+```
+再复杂点就需要包含一个Deployment:
+```yaml
+# Deployments are part of the apps version 1 API spec.
+apiVersion: apps/v1
+kind: Deployment
+# The Deployment needs a name.
+metadata:
+  name: hello-kiamol-4
+# The spec includes the label selector the Deployment uses
+# to find its own managed resources--I’m using the app label,
+# but this could be any combination of key-value pairs.
+spec:
+  selector:
+    matchLabels:
+      app: hello-kiamol-4
+  # The template is used when the Deployment creates a Pod
+  template:
+    # Pods in a Deployment don’t have a name,
+    # but they need to specify labels that match the selector
+    metadata:
+      labels:
+        app: hello-kiamol-4
+    # The Pod spec lists the container name and image
+    spec:
+      containers:
+        - name: web
+          image: kiamol/ch02-hello-kiamol
+```
+由控制器管理的 Pod 具有随机名称，因此您不能直接引用它们。您可以通过控制器或标签来访问它们。
+#### 删除资源
+直接删除pod显然是不行的:
+```bash
+# list all running Pods:
+kubectl get pods
+# delete all Pods:
+kubectl delete pods --all
+# check again:
+kubectl get pods
+```
+因此我们需要删除控制器本身:
+```bash
+# view Deployments:
+kubectl get deploy
+# delete all Deployments:
+kubectl delete deploy --all
+# view Pods:
+kubectl get pods
+# check all resources:
+kubectl get all
+```
+### ch3: 网络连接
+在上一章中，您学习了关于 Pod 的两个重要知识点：Pod 是一个虚拟环境，它由 Kubernetes 分配一个 IP 地址；Pod 是可释放的资源，其生命周期由其他资源控制。如果一个 Pod 想要与另一个 Pod 通信，它可以使用 IP 地址。然而，这存在两个问题：首先，如果 Pod 被替换，其 IP 地址也会改变；其次，没有简单的方法可以找到 Pod 的 IP 地址——它只能通过 Kubernetes API 来发现。
+
+对于可能发生变化的资源，需要一个永久地址，这是一个由来已久的问题——互联网通过 DNS（域名系统）解决了这个问题，将易于理解的名称映射到 IP 地址，Kubernetes 也使用了相同的系统。Kubernetes 集群内置了 DNS 服务器，用于将 Service 名称映射到 IP 地址。
+
+![示意图](PixPin_2026-11-29_19-59-49.webp)
+
+Service 是对 Pod 及其网络地址的抽象，就像 Deployment 是对 Pod 及其容器的抽象一样。Service 拥有自己的静态 IP 地址。当消费者向该地址发出网络请求时，Kubernetes 会将其路由到 Pod 的实际 IP 地址。Service 与其 Pod 之间的连接是通过标签选择器建立的，就像 Deployment 和 Pod 之间的连接一样。
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: sleep-2
+  # Services use the core v1 API.
+  # The name of a Service is used as the DNS domain name.
+# The specification requires a selector and a list of ports.
+spec:
+  selector:
+    app: sleep-2 # Matches all Pods with an app label set to sleep-2.
+  ports:
+    - port: 80
+      # Listens on port 80 and sends to port 80 on the Pod
+```
+Service有几种类型,默认类型为ClusterIP,它会创建一个Cluster范围内的IP地址,任何Node上的Pod都可以访问该地址.
+#### Routing external traffic to Pods
+![示意图](PixPin_2026-11-29_20-15-52.webp)
+
+部署方式:
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: numbers-web
+spec:
+  ports:
+    - port: 8080
+      # The port the Service listens on
+      targetPort: 80
+      # The port the traffic is sent to on the Pod
+  selector:
+    app: numbers-web
+  type: LoadBalancer
+  # This Service is available for external traffic.
+```
+NodePort是另一种Service烈性,不需要外部的负载均衡器,相对来说不太灵活,原理如下:
+![示意图](PixPin_2026-11-29_20-20-14.webp)
+
+#### Routing traffic outside Kubernetes
+将Pod路由到集群外部有几种方法:
+1. 使用ExternalName Service,允许通过Kubernetes中的DNS将本地名称解析为确切的IP地址
+2. 使用ClusterIP 服务类型，但没有标签选择器,因此永远不会匹配任何Pod,而是列出需要监听的IP地址
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: numbers-api
+spec:
+  type: ClusterIP
+  # No selector field makes this a headless Service.
+  ports:
+    - port: 80
+---
+kind: Endpoints
+# The endpoint is a separate resource.
+apiVersion: v1
+metadata:
+  name: numbers-api
+subsets:
+  - addresses:
+      # It has a static list of IP addresses . . .
+      - ip: 192.168.123.234
+    ports:
+      - port: 80
+      # and the ports they listen on.
+```
+### ch4: 使用 ConfigMap 和 Secret 配置应用程序
+容器中,我们会注入环境变量:
+```yaml
+spec:
+  containers:
+    - name: sleep
+      image: kiamol/ch03-sleep
+      env:
+        # Sets environment variables
+        - name: KIAMOL_CHAPTER
+          # Defines the name of the variable to create
+          value: "04"
+          # Defines the value to set for the variable
+```
+在 Pod 规范中直接设置环境变量对于简单的配置来说没问题，但实际应用通常有更复杂的配置需求，这时就需要使用 ConfigMap。
+
+ConfigMap和Pod之间是多对多的关系,可以随意使用,相互独立:
+![示意图](PixPin_2026-11-30_19-58-37.webp)
+
+除了用kubectl指定ConfigMap字面值,我们也可以将env文件注入到某个ConfigMap中:
+
+![示意图](PixPin_2026-11-30_20-02-11.webp)
+
+其中,cm是configmap的缩写.
+
+#### secrets
+对于敏感数据,k8s提供了secrets,创建方法和configmap类似,但k8s会尽量避免泄露:
+![示意图](PixPin_2026-11-30_20-09-48.webp)
+
+### ch5: Storing data with volumes, mounts, and claims
+如果容器内的应用崩溃，容器退出，Pod 将启动一个替代容器。新容器将使用容器镜像中的文件系统和一个新的可写层，而之前容器在其可写层中写入的所有数据都将丢失。
+
+volumeMounts可以选择与特定的Pod绑定(当Pod被替换后就会失效),也可以选择通过HostPath的方式挂载到特定节点的磁盘中,在该节点上运行的所有Pod都可以继承这个volume(这确实不够安全).
+
+但在多节点集群中(如果不是多节点反而奇怪了),我们还使用上述挂载方式的话,就需要Pod始终运行在同一节点上,显然,如果节点离线了,数据就丢失了,这同样是不可行的.
+
+```yaml
+spec:
+  # This is an abridged Pod spec;
+  containers:
+    # the full spec also contains a configMap volume mount.
+    - image: nginx:1.17-alpine
+      name: nginx
+      ports:
+        - containerPort: 80
+      volumeMounts:
+        - name: cache-volume
+          mountPath: /data/nginx/cache
+          # The proxy cache path
+  volumes:
+    - name: cache-volume
+      hostPath:
+        # Using a directory on the node
+        path: /volumes/nginx/cache
+        # The volume path on the node
+        type: DirectoryOrCreate
+        # creates a path if it doesn’t exist
+```
+
+为了存储集群范围的数据,可以从任意节点访问一个volume,我们可以使用PersistentVolume(PV)和PersistentVolumeClaims,它同样也是一个Kubernetes对象,需要通过yml文件声明:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pv01
+  # A generic storage unit with a generic name
+spec:
+  capacity:
+    storage: 50Mi
+    # The amount of storage the PV offers
+  accessModes:
+    - ReadWriteOnce
+    # How the volume can be accessed by Pods
+    # It can only be used by one Pod.
+  nfs:
+    # This PV is backed by NFS.
+    server: nfs.my.network
+    # Domain name of the NFS server
+    path: "/kubernetes-volumes"
+    # Path to the NFS share
+```
+- Pod 是对计算层的抽象，Service 是对网络层的抽象。在存储层，抽象概念是 PersistentVolume (PV) 和 PersistentVolumeClaims。
+
+Pod不能直接使用PV,而是要通过PVC来声明它,Kubernetes负责将PVC与PV进行匹配,PVC和PV之间是一对一的,但多个Pod可以声明同一个PVC.
+
+**如果要让PV持久化,就需要将其部署到云平台或者本地的存储集群上.**
+
+- 我一开始还以为Kubernetes能够牛到随便迁移数据,看来还是太过于神化它了.
+
+### ch6: 扩展应用程序
+![deploy](PixPin_2026-12-06_11-04-07.webp)
+
+大多数情况下，您会使用 Deployment 来描述您的应用程序；Deployment 是一个控制器，用于管理 ReplicaSet，而 ReplicaSet 又是一个控制器，用于管理 Pod。您可以直接创建 ReplicaSet 而不是使用 Deployment:
+```yaml
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: whoami-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: whoami-web
+  template:
+    # The spec is almost identical to a Deployment.
+    # The selector for the ReplicaSet to find its Pods
+    # The usual Pod spec follows.
+```
+
+>Kubernetes 中网络和计算之间的抽象化使得扩展变得如此轻松。此时此刻，您或许会感到一丝欣喜——所有复杂的概念突然变得清晰明了，您也明白了资源分离是如何促成一些强大功能的。这就是扩展的核心：您可以运行任意数量的 Pod，它们都位于同一个 Service 之后。当消费者访问 Service 时，Kubernetes 会将负载分配到各个 Pod 上。
+
+ReplicaSet 仍然是扩展机制：当您增加或减少 Deployment 中的副本数时，它只会更新 ReplicaSet。Deployment 本身就是部署机制，它通过多个 ReplicaSet 来管理应用程序更新。
+
+如果只是增减pod数量,那么deployments仍然会复用原来的ReplicaSet,但如果更改的Pod内部的标签和内容,那么就会启用新的ReplicaSet,老的ReplicaSet会暂停运行.
+
+如果您的应用程序需要扩展性和存储，您可以使用其他类型的控制器。在本章的剩余部分，我们将介绍 DaemonSet；最后一种类型是 StatefulSet，它很快就会变得复杂，我们将在第 8 章中详细讲解。DaemonSet 和 StatefulSet 都是 Pod 控制器，虽然它们的使用频率远低于 Deployment，但您需要了解它们的功能，因为它们支持一些强大的模式。
+
+### ch7: 使用多容器 Pod 扩展应用程序
+Pod 中的容器共享网络，因此每个容器都拥有相同的 IP 地址——Pod 的 IP 地址。多个容器可以接收外部流量，但它们需要监听不同的端口，而 Pod 内的容器可以使用 localhost 地址进行通信。每个容器都有自己的文件系统，但它可以挂载 Pod 中的卷，因此容器可以通过共享相同的挂载点来交换信息。
+
+![示意图](PixPin_2026-12-07_10-13-31.webp)
+
+### ch8: Running data-heavy apps with StatefulSets and Jobs
+“数据密集型（Data heavy）”并不是一个非常科学的术语，但本章探讨的是运行一类不仅是有状态的，而且对如何使用状态有着严苛要求的应用程序。数据库就是这类应用程序的一个例子。它们需要跨多个实例运行以实现高可用性，每个实例都需要一个本地数据存储以实现快速访问，并且这些独立的数据存储需要保持同步。数据有其自身的可用性要求，你需要定期运行备份，以防最终故障或数据损坏。其他数据密集型应用程序，如消息队列和分布式缓存，也有类似的需求。
+
+StatefulSet 是一种具有可预测管理特性的 Pod 控制器：它允许您在稳定的框架内大规模运行应用程序。部署 ReplicaSet 时，它会创建名称随机的 Pod，这些 Pod 无法通过域名系统 (DNS) 单独寻址，并且会并行启动它们。而部署 StatefulSet 时，它会创建名称可预测的 Pod，这些 Pod 可以通过 DNS 单独访问，并且会按顺序启动它们；第一个 Pod 必须启动并运行后，第二个 Pod 才会创建。
+
+Pod 仍然由控制器管理，但其管理方式比 ReplicaSet 更可预测。Pod 按顺序从 0 到 n 创建；如果您缩减 StatefulSet 的规模，控制器将按相反的顺序删除它们，从 n 开始向下逐个删除。如果您删除一个 Pod，控制器将创建一个替代 Pod。它将与原始 Pod 具有相同的名称和配置，但它是一个全新的 Pod。
+
+- 自然,持久化数据还是通过PVC实现的
+
+
+对于数据密集型应用来说,我们可以使用另一类Pod控制器-Job:
+```yaml
+apiVersion: batch/v1
+kind: Job
+# Job is the object type.
+metadata:
+  name: pi-job
+spec:
+  template:
+    spec:
+      # The standard Pod spec
+      containers:
+        - name: pi
+          # The container should run and exit.
+          image: kiamol/ch05-pi
+          command: ["dotnet", "Pi.Web.dll", "-m", "console", "-dp", "50"]
+      restartPolicy: Never
+      # If the container fails, replace the Pod.
+```
+
+Job常用于管理一次性、有限生命周期的任务,当指定数量的任务成功执行完毕后自动退出.
+
+![示意图](PixPin_2026-12-08_15-12-27.webp)
+
+CronJob是一个定期创建Job的控制器:
+```yaml
+apiVersion: batch/v1beta1
+kind: CronJob
+metadata:
+  name: todo-db-backup
+spec:
+  schedule: "*/2 * * * *"
+  # Creates a Job every 2 minutes
+  concurrencyPolicy: Forbid
+  # Prevents overlap so a new Job won’t be
+  # created if the previous one is running
+  jobTemplate:
+    spec:
+      # job template...
+```
+
+>如果使用云数据库(如AWS的托管Postgres),就没有以上这些烦恼的配置问题了
+### ch9: 使用 Rollout 和 Rollback 管理应用发布
+如题所述,由于全是命令行操作,所以跳过.
+### ch10: Helm
+尽管 Kubernetes 非常庞大，但它本身并不能解决所有问题；一个庞大的生态系统填补了这些空白。其中一个空白就是应用程序的打包与分发，而解决方案就是 Helm。你可以使用 Helm 将一组 Kubernetes YAML 文件组合成一个工件（artifact），并在公共或私有仓库中共享。任何有权访问该仓库的人都可以通过一条 Helm 命令来安装这个应用。该命令可能会部署一整套相关的 Kubernetes 资源，包括 ConfigMap、Deployment 和 Service，并且你可以在安装过程中自定义配置。
+
+Helm通过Chart来统一管理一套yaml文件,通过变量注入的方式实现动态打包,同时,应用的回滚与更新上,比起Rollout机制也好上了太多太多.
+### 待补充
+后面都是实际的应用环节了,但目前我还没这个需求.
 ## Test-Driven Development with Python
 ### ch1: 使用Django
 >通常，Web 开发的第一步是安装和配置 Web 框架。下载这个，安装那个，配置其他的，运行脚本……但 TDD 需要不同的思维方式。当你进行 TDD 时，你的脑子里总会有一只“测试山羊”——就像山羊一样，一心只想着测试——不停地叫着：“先测试，先测试！”
@@ -22021,6 +21625,193 @@ callback部分的设计很值得学习.
 
 ### 总结
 最后两章可以跳过,但前面都是必读的,只不过鉴于文字的表达有限,还是直接看源代码来的更有效果.
+## Fine-Tuning AI
+### ch1: From Generalist to Specialist
+风险不仅仅在于数据或提示内容，还在于元数据。请注意，即使 API 提供商不查看或泄露您的数据，他们仍然知道您发送请求时的身份、请求的大小以及您正在进行的工作。
+
+诸如《通用数据保护条例》(GDPR)之类的法规也会使问题更加复杂。如果用户要求删除其数据，您可以从您的基础设施中移除这些数据，但如果您曾使用这些数据来调用第三方模型呢？您如何保证这些数据已从他们的服务器上删除？
+
+当您拥有模型的所有权时，您就拥有完整的溯源权。您可以准确地展示您用于微调模型的数据。您可以记录所有传递给模型进行推理的数据，并根据需要删除这些数据。如果需要，你可以使用干净的数据集重新训练模型。
+### ch2: Model Architectures
+对于微调而言，这一点至关重要，因为前馈神经网络（FFN）层捕获了模型深层知识的很大一部分。在诸如 LoRA之类的技术中，我们可以向这一层注入知识。最终，如果你能够构建一个心理模型，让注意力层专注于“关注什么”，而 FFN 则负责“如何处理它”，那么你就能在理解如何以及在何处应用自定义自适应方面获得巨大的优势。
+#### Grouped Query Attention
+对于MHA来说,KV Cache会称为一个显著的内存瓶颈:
+![示意图](PixPin_2026-11-23_11-40-03.webp)
+
+GQA将查询头部进行分组来平衡内存占用,每个组共享K和V投影,如果每个组有两个Q,那么就能减少一半的KV cache,如果有4个Q,那就减少到原来的四分之一,如此一来就能显著提高推理速度,并降低内存需求,缺点在于注意力会分散,每个Q之间的差别会变小.
+#### Mistral and Mixtral
+Mistral 7B 于 2023 年 9 月发布，它证明，即使是相对较小的模型（仅 7B）也能在基准测试中与规模大得多的模型相媲美。这得益于几项关键创新。
+
+##### Sliding Window Attention
+如果每个 token 都必须查看其他所有 token（包括自身），那么查找次数将呈平方级增长。对于 2 个 token，需要进行 2 次 2 token 的比较，即 4 次查找。对于 10 个 token，查找次数将达到 100 次。对于 1000 个 token，查找次数将达到 100 万次！如果上下文窗口大小为 12.8 万个 token，那么窗口会变得多大？
+
+Mistral 引入了一个滑动窗口，其中每个词元仅直接关联到之前的 4096个词元.
+
+一开始会认为上下文窗口之外的信息会丢失,但在多层堆叠中,如果上下文窗口大小是4,第三层能够看到第二层的4个token,但这4个token中每一个都来源于第一层的4个token,如此一来,注意力不断延申,从而确保一个token能够看的足够远:
+![示意图](PixPin_2026-11-23_11-53-40.webp)
+
+- 问题在于这需要堆叠的层度足够深,位于中间的token能够迅速获取全局视野,但两边的token注意力有限.
+
+##### Mixture of Experts and Sparseness
+>尽管 Llama 4 可能是广泛采用混合专家模型（mixture of experts, MoE）的最著名模型，但 Mixtral 引入了该架构的一种变革性版本——稀疏混合专家模型（sparse mixture of experts, SMoE）。
+
+在MoE中,FFN层被多个专家FFN取代,训练代码中包含一个路由器,它学习如何将token分配给特定的FFN.
+
+SMoE更为特殊,它并非将 token 传递给所有专家，然后再对输出进行加权，而是只选择两位专家，然后对输出进行加权。
+#### Tokenizers and Embeddings
+最常见的分词算法是字节对编码（byte pair encoding, BPE），这是一种最初为数据压缩而开发的方法。
+
+BPE 的工作流程如下：
+1. 从单个字符的词汇表开始，每个字符由一个字节表示。
+2. 统计训练语料库中所有相邻的字符对。
+3. 将出现频率最高的一对合并为一个新的 token。
+4. 重复此过程，直到词汇表达到所需的大小。
+
+像 Llama 这样的现代模型使用了旋转位置编码（rotary position embeddings, RoPE），它通过在嵌入空间中进行旋转这一创新技术来编码位置。RoPE 的关键优势在于，它允许模型泛化到比训练时更长的序列，同时将质量下降降至最低。
+
+为了对位置进行编码，RoPE 并没有像通常那样在表示位置的词嵌入向量上添加一个固定值，而是通过旋转嵌入向量来实现。因此，在序列中每向前移动一步，其思路都是将该词的向量旋转一个特定的角度。如果我们把这个角度记为 θ，那么第一个词嵌入向量旋转 θ，第二个旋转 2θ，第三个旋转 3θ，依此类推。随着我们沿着序列向下移动，嵌入向量会以可预测且可计算的方式偏离位置 0:
+![工作原理](PixPin_2026-11-23_12-31-53.webp)
+
+### ch3: 准备
+要微调一个 70 亿权重的模型，我们需要计算训练期间将使用的显存量，这首先要考虑模型权重。由于权重数量高达 70 亿，它们将直接影响显存使用量。我们首先需要确定的是，根据权重的精度，它们需要存储多少显存。在技术文档中，你会看到几种不同的精度方法，但最常见的有：
+* **FP32** (32-bit floating point) = 每个参数 4 bytes，共 28 GB (28B bytes)
+* **FP16** (16-bit floating point) = 每个参数 2 bytes，共 14 GB (14B bytes)
+* **BF16** (16-bit floating point) = 每个参数 2 bytes，共 14 GB (14B bytes)
+* **INT8** (8-bit quantized) = 每个参数 1 byte，共 7 GB (7B bytes)
+* **INT4** (4-bit quantized) = 每个参数 0.5 bytes，共 3.5 GB (3.5B bytes)
+
+>虽然 FP16 和 BF16 的大小相近，但它们可以处理的数据范围却有所不同。现代NVIDIA 技术栈通常更倾向于使用 BF16。
+
+在反向传播中,针对每一个参数都需要计算梯度,从而会让内存占用翻倍.
+
+>我们将在第 7 章探讨一种名为 LoRA 的微调技术，它并非使用所有参数，而只使用其中的一小部分。例如，如果它只使用 1% 的参数，那么参数需要 0.14 字节，梯度也需要 0.14 字节。这非常少，即使在只有 8 GB 显存的 GPU 上也能实现。因此，您就能明白为什么它如此流行了！
+
+机器学习和微调的必要环节之一是使用优化器。Adam 优化器是微调中非常常用的一种。优化器的目标是利用我们之前提到的梯度来更新参数，确定参数需要移动的方向和幅度，从而提高其工作效率（即“学习”）。Adam 优化器需要为每个参数额外存储两个值：运行均值和运行方差。这些值的存储精度至少应与训练权重的精度相同。对于 16 位精度的完整微调，这意味着每个值需要 2 个字节来存储，因此每个可训练参数需要 4 个字节。所以，**对于一个 70 亿模型的完整微调，仅优化器就需要额外 28 GB 的空间！**如果使用完整的 32 位精度，则需要 56 GB！
+
+另外一个容易被忽略的地方则是激活值,我们需要记录前向传播中每一层的输出,以便在反向传播中用于计算梯度,激活值的占用大小与batch的大小成正比,70亿模型的激活值占用可以视为2-4GB.
+
+因此,累计的内存占用如下:
+| 组件               | 内存（约） |
+| :----------------- | :--------- |
+| 模型权重 (FP16)    | 14 GB      |
+| 梯度（FP16）       | 14 GB      |
+| 优化器状态（FP32） | 56 GB      |
+| 激活值             | 2 GB       |
+| 总计               | 86 GB      |
+
+这超过了任何单个消费级 GPU 的内存容量。即使是 80 GB 的 A100（机器学习领域的明星级显卡），如果没有进行积极的优化，也会难以胜任。撰写本文时，这些 GPU 的单价约为 14,000 美元。
+
+但是,如果我们不进行全面微调,而是使用LoRA,那么内存占用如下:
+| 组件               | 内存（约） |
+| :----------------- | :--------- |
+| 模型权重 (FP16)    | 14 GB      |
+| LoRA 适配器权重    | 0.14 GB    |
+| 梯度（FP16）       | 0.14 GB    |
+| 优化器状态（FP32） | 0.56 GB    |
+| 激活值             | 2 GB       |
+| 总计               | 17 GB      |
+
+现在，我们进入了消费级 GPU 的内存使用范围，例如配备 24 GB 显存的 RTX 4090，其价格约为 A100 的十分之一。
+
+如果换成QLoRA,能够再压缩一半:
+| 组件                 | 内存（约） |
+| :------------------- | :--------- |
+| 模型权重（4 位量化） | 3.5 GB     |
+| LoRA 适配器权重      | 0.14 GB    |
+| 梯度（FP16）         | 0.14 GB    |
+| 优化器状态（FP32）   | 0.56 GB    |
+| 激活值               | 2 GB       |
+| 总计                 | 7 GB       |
+
+这仅占用 8 GB 的显存。配备 8 GB 显存的 GPU 的价格通常只有 24 GB 版本（例如之前提到的 RTX 4090）的十分之一。我见过它们在商店里的售价在 100 到 200 美元之间。这更容易管理，而且在 Google Colab 的免费套餐中也可以使用（配备 16 GB 显存的 T4 GPU）。
+#### 市场
+旗舰产品是配备24GB显存的4090,官方零售价为1400美元,虽然价格不菲，但想想它比几年前的数据中心专用显卡还要强大。
+
+AMD的生态不如NVIDIA成熟,毕竟Flash Attention、bitsandbytes 以及 Hugging Face 堆栈的部分技术最初都是由 NVIDIA 开发的,不能用CUDA是极大的硬伤.
+
+至于Apple的Silicon,是有一点说法的,它的CPU和GPU集成同一颗芯片上,而不是作为独立显卡,内存为128GB的M4 MAX比A100更加可观.但是苹果的GPU吞吐量不行,计算速度太慢,而且不能用CUDA,有兼容性问题.
+#### 多GPU
+如果模型过大,我们就必须使用多个GPU来训练,有两种方法:
+1. 数据并行(Data parallelism)
+   1. 将模型整个复制到每个GPU上,并将batch分配到各个GPU,从而加快训练速度
+2. 模型并行(Model parallelism)
+   1. 有时根据具体方法，也被称为 tensor parallelism 或 pipeline parallelism。
+   2. 将模型本身分布在多个GPU上,不同的层，甚至同一层的不同部分，都位于不同的 GPU 上。这使得您可以训练那些规模过大而无法在单个 GPU 上运行的模型。
+   3. 虽然设置起来更复杂，并且通信开销较大，但这是在硬件资源有限的情况下处理真正大型模型的唯一方法。
+#### 技术栈
+首选Linux或者Windows,Python和PyTorch(GPU)是必备的,然后使用Hugging Face提供的Transformers库,Accelerate,Datasets和PEFT,以及用于QLoRA的Bitsandbytes库,用于SFT的TRL.
+
+安装命令如下:
+```bash
+pip install transformers peft bitsandbytes trl accelerate datasets wandb sentencepiece protobuf
+```
+#### 其他平台
+除了Google的Colab外,我们还可以使用:
+1. Kaggle Notebooks: 每周配额为30个小时
+2. Lambda Labs: 能够完全掌控开发环境
+3. RunPod: GPU租赁市场
+4. Vast.ai: 类似Uber的GPU租赁平台
+5. DigitalOcean: 由AMD提供ROCm芯片
+
+### ch4: 数据挖掘
+你可以通过代码访问和下载这些huggingface上的数据：
+
+| 数据集名称         | 中文名称       | 规模与特点                                                                                                                | 典型应用场景 / 核心优势                                                                    |
+| :----------------- | :------------- | :------------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
+| **Alpaca-cleaned** | Alpaca 清理版  | 包含 52,000 个指令-响应对的精简版本。                                                                                     | 常用于对资源占用量要求较低的通用指令调优。                                                 |
+| **OpenOrca**       | OpenOrca       | 大规模数据集（约 100 万个示例），专注于**思维链推理 (CoT)**。利用 GPT-4 和 GPT-3.5 生成的“解释轨迹”教导模型逐步解决问题。 | 训练模型具备逐步推理和得出答案的逻辑能力。                                                 |
+| **UltraChat 200k** | UltraChat 200k | 提供 200,000 个对话。                                                                                                     | 多轮对话调优的行业标准。                                                                   |
+| **Dolly-15k**      | Dolly-15k      | 高质量的人工整理数据集。采用 **CC BY-SA 3.0** 许可发布。                                                                  | 与模型生成的数据集不同，它是少数几个适用于纯商业“洁净室”（Clean-room）应用的可行选择之一。 |
+
+Kaggle 数据集也很有价值，因为它们经过预先筛选，适用于特定的预测任务，符合其发布时所参加的 Kaggle 竞赛的规则。即使竞赛结束后，这些数据集仍然可以作为 LLM 的高质量训练集。
+
+### ch5: Synthetic Data
+>第四章介绍了收集和清洗真实世界数据的策略。但是，如果您已经用尽了这些策略，仍然没有足够的数据来有效地训练模型，该怎么办呢？也许您的领域非常专业，以至于没有公开的数据集；又或许您需要的数据受到隐私法规的保护（例如真实的患者问诊或金融交易记录），即使您拥有这些数据，也无法用于训练！
+
+核心思想很简单：使用一个功能强大的大型模型（“教师”）生成训练样本，供一个规模较小、成本较低的模型（“学生”）学习。教师模型已经知道如何回答医学问题、撰写法律分析或调试代码。你不需要它学习任何新知识。你只是要求它以结构化的形式大规模地展示它已知的知识，然后你可以将这些知识迁移到一个可以进行微调的小型模型中。
+
+更好的方法是对真实数据进行上采样。通过在训练集中重复 3-4 次真实样本，使模型看到它们的频率相应增加，从而消除对合成数据的偏向。这样，600 个重复的真实样本和 850 个合成样本的组合，使真实数据的占比接近 40%。这足以在保持合成数据广度的同时，将模型锚定在真实和合成数据上。
+### ch6: 准备用于微调的数据集
+介绍了如何处理数据的格式(如ChatML)
+### ch7: 自适应机制
+>让我们从最直接的方法开始。假设您有一个完整的预训练模型；例如，假设您正在使用 Gemma 4 E4B 数据集，并且您希望教会它以特定风格回答医学问题。最直接的做法是更新模型中的每个参数：输入所有训练数据，计算损失，然后将损失反向传播到所有权重。这就是微调。你从预训练的权重开始，然后进行调整。这种方法有效，自机器学习诞生以来一直是标准方法。但在现代模型和语言的规模下，它会产生一系列问题，从不便到彻底无法接受。
+
+第一个是内存问题,训练模型比运行模型需要的内存要多得多,以16位精度微调一个8B小模型就要70GB的显存,也远超过了消费级GPU的能力范围.
+
+第二个问题是灾难性遗忘,为了优化特定任务而更新模型中的每个权重的话,会覆盖基础模型的参数,以致于在特定任务上的表现也变得差劲.
+
+如果使用参数高效微调(Parameter Efficient Fine-Tuning,PEFT),那么我们就能在不增加成本的情况下,实现与完整微调相当的效果.
+
+PEFT只会更新一小部分参数,其余的参数保持冻结状态,有几种实现方法:
+1. Prefix tuning: 在每个Transformer层的输入前加一层前缀向量,只训练这些向量,但这些向量会占用模型的上下文窗口,所以已经被LoRA取代
+2. Adapters: 在Transformer 的现有层之间插入小型、可训练的瓶颈层,但这会影响数据的流动速度,增加推理延迟,所以也被LoRA取代
+3. LoRA(Low-Rank Adaptation): 主流的PEFT方法,在现有权重的基础上添加一组可训练权重,在推理时会被合并到基础模型中,不会增加延迟.
+
+#### LoRA
+>LoRA于2021年发布的微软论文提出,证明，只需训练0.01% 的权重，即可对具有 1750 亿个参数的 GPT-3 进行微调，其结果与完全微调的结果相当。
+
+数学原理是将参数矩阵W的更新值视为ΔW,尽管这个W的维度很高,但我们可以利用矩阵乘法用两个矩阵A和B相乘得到该ΔW,换句话说,只需要训练AB两个矩阵,就能合成ΔW,再将其加回到W上进行更新即可.
+
+原始论文只关注了注意力投影层的微调,但实践表明,对所有线性层进行微调(包括FFN部分)的效果会更好.
+
+秩（r）可能是 LoRA 最重要的超参数。它控制着适配器的容量，以及更新实际上能编码多少信息。更高的秩意味着更多的可训练参数，但代价是更多的内存和计算消耗。较低的秩意味着更小、更便宜、更快，但对于你的需求来说可能不够有效。与所有事情一样，这里需要权衡取舍。
+
+*   **Rank = 8**：对于简单任务来说是一个合理的起点。这包括调整语气、转移风格，或者在模型已经对该领域有相当扎实的基础知识的小型数据集上进行微调。
+*   **Rank = 16 到 32**：这是大多数任务的典型最佳区间（Sweet spot）。对于医疗问答项目，我会从 16 左右的秩开始。这有助于模型满足学习特定回答风格以及一些领域特定模式的要求。Gemma 4 E4B 已经具备对语言和医学术语的基本理解，因此我们可以在此基础上进行构建。
+*   **Rank = 64 到 128**：对于需要模型学习大量新知识的复杂任务，需要更高的秩。这通常用于微调像新编程语言这样的内容，或者适应具有独特词汇的高度专业化领域（模型以前很少见到的内容）。即便如此，LoRA 可能也不够，但这依然是一个很好的起点。
+*   **Rank = 256+**：再往上，256 以上的秩实际上已经逼近全量微调的容量，且很少有必要。如果你发现自己需要使用这个级别的秩，那很可能不如直接进行全量微调。
+
+**Alpha (α)** 参数控制 LoRA 更新对模型最终输出的影响程度。应用的缩放比例是 alpha 除以秩 (α/r)，这意味着 alpha 和秩实际上是协同工作的。
+
+常规做法是将 alpha 设置为秩的两倍。因此，如果你使用的是秩 16，请将 alpha 设置为 32。这将给出一个为 2 的缩放因子；在训练过程中，你应该随时间调整学习率，而不是去调优 alpha。我们稍后会进一步探讨这一点。
+
+QLoRA通过量化来解决LoRA仍然占用过大的问题,例如共享GPU和CPU内存,采用4位编码,可以将显存需求降到最低
+
+另一种微调方法称为权重分解低秩自适应(DoRA,Weight-Decomposed Low-Rank Adaptation),在应用LoRA更新前,先将权重矩阵进行分解,大约能提升一点点性能
+### ch8: The Training Loop
+介绍了一下训练的基本流程和注意事项.
+### 总结
+有需要再来看,后面的部分也是相当不错的.
 # 高级
 
 
@@ -22802,5 +22593,261 @@ COBOL代码的格式非常的规整,这是为了适应穿孔卡片电脑的时�
 ![示意图](PixPin_2026-12-05_18-26-58.webp)
 ### 总结
 前面几章值得一看,能够明白大型机的用途和开发方法,后面的话就没什么东东了,
+## Software Security for Developers
+### ch1: 理解应用安全
+简单介绍了为什么要注重安全
+### ch2: Standards for implementing authentication
+有三种实现客户登录的主要方法:
+*   **通过 OAuth2 或 OIDC 使用第三方账户**
+    *   支持 Google、Microsoft、Facebook、X 和 GitHub 等热门在线服务账户复用，免去创建新密码。
+    *   将账户保护责任转移给拥有更多资源的大型组织。
+    *   OAuth2 和 OIDC 是行业标准协议，支持跨服务使用现有账户。
+*   **使用 WebAuthn 执行无密码生物识别登录**
+    *   利用设备的面部识别或指纹扫描进行登录，方便且流行。
+    *   WebAuthn 是通过设备生物识别进行 Web 身份验证的新行业标准，在主流生态系统和桌面浏览器中广泛支持。
+    *   该协议可消除登录过程中的密码。
+*   **使用基于用户名和密码的多因素身份验证**
+    *   作为不支持 WebAuthn 或无社交账户用户的备选方案。
+    *   最佳实践是提供多因素身份验证（如身份验证器应用或短信验证码）作为基于密码登录的补充。
+
+### ch4: 消息完整性和身份验证
+>假设你想在应用程序中添加一个社交登录按钮，比如“使用 Google 登录”。你就必须使用 OpenID Connect (OIDC) 和 Open Authorization (OAuth) 2.0 等协议。OIDC 构建在 JSON Web Token (JWT) 标准之上，这意味着你需要理解 JSON Web Signature (JWS) 和 JSON Web Encryption (JWE)。要理解 JWS，你必须理解 HMAC。要理解 HMAC，你必须理解密码学哈希函数和消息认证码 (MAC) 的概念。现在这些名词可能看起来都很陌生，但这正是你将在本书中学习的内容。
+
+#### 哈希密码
+哈希函数接受任意长度的输入，并将其映射到固定长度的比特串。对字符串“abc”或 4 GB 的电影文件执行 SHA-256 哈希函数，会生成一个 256 位的输出字符串。
+
+输入空间无限，输出空间却只有 \(2^{256}\) 种可能。根据鸽巢原理（Pigeonhole Principle），必然存在不同输入对应相同输出的情况，即哈希碰撞（Hash Collision）。
+
+但由于hash函数具有单向性,给定哈希函数的输出，无法确定运行该函数的原始输入,所以在实际应用中,给定一个hash值,就连一个可能的结果都找不到.
+
+SHA-2 和 SHA-3 算法可以配置为产生 224、256、384 或 512 位的输出。输出越长，安全性越高。选择输出大小取决于内存、速度和安全性之间的权衡。目前，256 位输出被认为是安全的最低设置。在编写使用密码学哈希函数的代码之前，请先研究推荐的输出大小。网站 www.keylength.com 汇总了各个政府组织关于各种密码学算法应使用的最小密钥长度的建议。
+### ch5: Advanced Encryption Standard (AES) 
+AES 算法要求其输入长度为 128 位（16 字节）。如果输入短于 128 位，你必须添加额外的位，使输入恰好达到 128 位。添加额外的位被称为**填充（padding）**。如果输入长于 128 位，你必须将其拆分成一系列 128 位的块（blocks）。
+
+由于 AES 使用相同的密钥进行加密和解密，因此该密钥被归类为对称分组密码。AES 支持 128 位、192 位和 256 位三种密钥长度，密钥长度决定了加密的安全级别。更大的密钥长度可以更好地抵抗暴力破解攻击，但并不会使算法更正确或从根本上改变算法。在实践中，AES-128 对于大多数实际应用来说都是安全的；当长期保密性或监管要求需要更高的安全裕度时，通常会选择 AES-256。更大的密钥长度会带来一定的性能开销，但在现代硬件上，尤其是在硬件加速可用的情况下，这种开销通常很小。因此，选择密钥长度主要需要在所需的安全性、合规性要求和可接受的性能开销之间进行权衡。
+
+AES支持采用不同的加密模式:
+*   **ECB（电子密码本模式）**——独立加密每个数据块，但不安全，因为相同的明文块会产生相同的密文块。
+*   **CBC（密码块链接模式）**——基于前一个块加密当前块，比 ECB 更安全，但需要一个初始化向量 (IV)。
+*   **CFB（密码反馈模式）**——将分组密码转换为流密码，允许加密小于块大小的数据。
+*   **OFB（输出反馈模式）**——与 CFB 类似，但独立于明文生成密钥流，使其能够抵抗错误传播。
+*   **CTR（计数器模式）**——通过为每个块加密一个计数器值，将分组密码转换为流密码，提供高效率和并行性。
+*   **GCM（伽罗瓦/计数器模式）**——结合 CTR 模式进行加密和伽罗瓦域乘法进行认证，确保机密性和完整性。
+*   **SIV（合成初始化向量）**——能抵抗 IV 误用，即使 IV 重复也能确保安全性。
+*   **AES-GCM-SIV**——GCM 的一种变体，在保持高性能的同时，能更好地防止随机数（nonce）重用。
+
+换句话说,AES本身只支持处理128位的数据,但通常情况下文件的大小都远远超过这个大小,所以我们需要将文件拆分成块,并采取上面所说的模式来加密,但底层的加密算法都是一样的.
+### ch6: RSA
+目前广泛使用的公钥密码系统有两种：
+
+*   **RSA**——基于分解两个大素数乘积的困难性。
+*   **椭圆曲线（Elliptic curves）**——基于求解椭圆曲线离散对数问题的挑战性。
+
+由于RSA的计算效率很低,所以我们不用它来加密内容,而是用AES加密,RSA只用于加密AES密钥
+### ch7: ECC
+在不安全的网络环境中,我们使用DH算法来交换密钥,具体方法是双方各自持有一对公钥和私钥,双方交换公钥后,可以用各自的私钥生成完全相同的密钥,该密钥用于生成AES密钥.
+
+DH算法目前有两个版本:
+*   **DH** —— 1976 年的原始算法，基于整数上的离散对数问题。它需要数千位长的密钥，导致计算速度缓慢。
+*   **ECDH** —— DH 的一个版本，基于椭圆曲线上点的离散对数问题。它比原始 DH 性能更好，因为它需要更短的密钥。TLS 1.3 等现代协议使用此 DH 变体。
+
+现在,TLS即HTTPS都采用的是ECDH算法来加密消息.
+
+### ch8: 数字证书
+为了便于确定公钥的归属，密钥存储在防篡改的 X.509 数字证书中。X.509 是一种广泛使用的标准，用于将元数据附加到公钥。公钥用户通过检查 X.509 证书来确定公钥的所有者以及公钥是否可信。
+
+TLS 协议使用 X.509 证书来建立加密连接，因此可以使用 `openssl s_client` 命令下载任何公共网站的 X.509 证书。例如，命令 `openssl s_client -servername github.com -connect github.com:443` 会打开一个到 github.com 的 TLS 连接，并打印大量详细信息（超过 100 行文本），包括 X.509 证书和 TLS 连接配置。
+
+X.509 证书中的字段数量可能令人眼花缭乱。幸运的是，作为应用程序开发人员，您只需熟悉以下三种字段：
+
+*   **Subject**——标识公钥及其所有者
+*   **Issuer**——指示证书的创建者
+*   **Validity**——指示证书的有效时间范围
+### ch9: 使用 X.509 证书
+证书颁发的过程如下:
+1. 创建密钥对
+2. 用公钥和metadata创建CSR文件,将CSR文件发送给CA(证书颁发机构)
+3. CA确定该请求是否合法,并验证证书请求者确实是网站的拥有者(例如要求在服务器的指定路径下部署特定的文件,这被称为一个Challenge,请求者只有完成挑战才能获得证书)
+4. 验证完成后CA向服务器颁发证书
+
+总之，证书签名请求 (CSR) 的创建者通过解决 CA 发出的质询来证明其拥有该域名的证书。质询的解决方案证明了请求者拥有 CSR 中所述域名的控制权。常见的质询类型有三种：
+
+*   **Email（电子邮件）**——通过证明能够在域名注册记录中列出的管理电子邮箱地址接收邮件，来证明对域名的控制权。
+*   **HTTP-01**——通过在 CA 指定的 URL 上通过 HTTP 提供质询文件，来证明对域名的控制权。
+*   **DNS-01**——通过更改域名的 DNS 配置，来证明对域名的控制权。
+
+> **注意**：大多数 CA 会对签发证书收取费用。根据 CA 和证书类型的不同，费用从几美元到数千美元不等。运营一个公共 CA 非常复杂，需要专职人员，每年花费数百万美元，因此 CA 会收取费用以覆盖其运营成本。Let's Encrypt (https://letsencrypt.org/) 是一家非营利性 CA，免费提供证书。它成立于 2012 年，旨在提高传输层安全性 (TLS) 在互联网上的普及率。Let's Encrypt 使用 HTTP-01 和 DNS-01 质询来执行域名验证。
+### ch10: TLS
+TLS的前身是SSL(Secure Sockets Layer),其流程如下:
+
+1. Alice（你的浏览器）说“嗨！”，并告诉 Bob（服务器）她懂哪些类型的密码（加密方法）。
+2. Bob 回复他自己的列表，并发送给 Alice 一个证书：一张证明他是谁的数字身份证，并向她提供他的公钥。
+3. Alice 检查这个身份证（使用她信任的证书颁发机构），并使用 Bob 的公钥发回一个共享密钥。
+4. 从那时起，他们使用相同的密钥来加密和解密他们的消息。
+
+由于cracker可以诱骗浏览器使用较弱的加密方法,并能够窃取密钥的部分内容,所以我们对SSL进行了升级,这就是如今的TLS,流程如下:
+1. Alice（你的浏览器）想和 Bob（一个网站）进行安全通信。
+   * 嗨，Bob！我想私下聊聊。以下是我支持的加密方式。
+2. Bob 回复了他的数字证书。
+   * 嗨，Alice！这是我的数字证书，证明我是 Bob。我们用这个加密方式吧。
+3. 他们使用一些巧妙的数学算法（例如椭圆曲线密码学 [ECC]）来协商一个共享密钥，而无需通过网络传输密钥。
+4. 当双方都拥有这个密钥后，他们用它来加密所有通信内容。
+
+其中,第三步是最关键的,其原理如下:
+
+假设 Alice 和 Bob 的密钥是一种颜色。即使有人偷听，他们如何才能决定一种只有他们自己知道的颜色呢？首先，他们约定一个共同的颜色：黄色。这个颜色是公开的，每个人都能看到。
+
+接下来，Alice 选择她自己的秘密颜色：蓝色。她将蓝色与公开的黄色混合，得到绿色。她把这种绿色混合物寄给 Bob。
+
+与此同时，Bob 选择他的秘密颜色：红色。他将红色与同样的公开黄色混合，得到橙色。他把橙色混合物寄给 Alice。
+
+Alice 拿到 Bob 的橙色混合物（黄色+红色）后，加入她自己的秘密蓝色。Bob 拿到 Alice 的绿色混合物（黄色+蓝色）后，加入他自己的秘密红色。尽管他们各自独立地混合，最终却得到了相同的颜色。
+
+任何偷听他们交流的人都只能看到黄色、绿色和橙色。如果不知道 Alice 的蓝色或 Bob 的红色，他们就无法调出最终的共同颜色。这就是 Alice 和 Bob 如何在不泄露秘密的情况下达成一致的方法.
+
+TLS的原理与上文一致,只不过用的是ECC而非颜色.
+
+TLS只需要一方提供证书,而另一方可以是任何设备和用户,但在后端系统中,双方的身份都需要值得信任,这就是**mutual TLS**(mTLS)的来历,客户端和服务器都需要出示证书,确保都值得信赖.
+### ch11: JSON 对象签名和加密
+JOSE(JavaScript Object Signing and Encryption)由四个标准组成:
+1. **JWA（JSON Web Algorithms）** (https://tools.ietf.org/html/rfc7518) 定义了常用加密算法的字符串标识符。例如，基于 SHA-256 哈希函数（第 4 章）的哈希消息认证码 (HMAC) 使用字符串 `HS256` 进行标识。
+2. **JWK（JSON Web Key）** (https://tools.ietf.org/html/rfc7517) 将各种加密算法的密钥（包括私钥、公钥和秘密密钥）表示为 JSON 对象。JWK 标准使用 JWA 定义的标识符。
+3. **JWS** (https://tools.ietf.org/html/rfc7515) 表示必须防止篡改但无需保密的内容。JWS 标准采用 JWA 和 JWK 标准。
+4. **JWE** (https://tools.ietf.org/html/rfc7516) 表示必须防止篡改且必须保密的内容。JWE 标准采用 JWA 和 JWK 标准。
+
+JWA中有以下加密用语:
+*   **数字签名（Digital signatures）**——用于验证消息确实来自声称的发送者且未被篡改的算法。
+*   **消息认证码（Message Authentication Codes, MACs）**——通过使用共享密钥来确保消息完整性和真实性的算法。
+*   **密钥管理（Key management）**——用于在各方之间安全地建立、包装或交换密码学密钥的算法。
+*   **加密（Encryption）**——通过将数据转换为未授权用户无法读取的形式，来保护数据机密性的算法。
+
+JWA确定了上述用语的规范名称,如“A256GCM”表示采用 Galois/Counter 模式的 256 位密钥 AES.
+
+JWK提供了密钥的规范JSON格式,如NIST P-256的格式如下:
+```json
+{
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+    "y": "4EtL6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM",
+    "d": "870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE",
+    "use": "enc",
+    "kid": "1"
+}
+```
+JWS用JSON来规范表示要加密的内容,由三部分组成:
+1. header
+2. payload
+3. signature
+
+签名是对header和payload进行SHA256计算后的结果.
+
+
+JWE由五个组件构成:
+*   **头部（Header）**——包含有关加密的元数据，例如所使用的算法、加密密钥的类型，以及解密载荷所需的任何附加参数。它为处理 JWE 对象提供指令。
+*   **可选的加密密钥（Optional encrypted key）**——使用公钥或共享密钥加密后的内容加密密钥（CEK）。它允许预期的接收者安全地获取 CEK，该密钥用于解密实际数据（载荷）。在某些情况下，如果使用预先商定的方法来派生密钥，则可以省略此项。
+*   **载荷密文（Payload ciphertext）**——正在被加密的实际内容或消息。这可以是任何内容，从文本到像 JSON 这样的结构化数据。载荷使用对称加密算法（如 AES）进行加密。
+*   **认证标签（Authentication tag）**——一种密码学校验和，用于确保 JWE 的完整性和真实性。它验证数据在传输或存储过程中未被篡改。
+*   最后一个组件是初始化向量,但如果加密算法没有用AES,或者说不需要初始化向量就能加密,那么就置为空.
+
+JWT可以是JWS或者JWE对象,但需要满足两个要求:
+* 载荷必须是一个 JSON 对象。
+* 载荷 JSON 可以包含被称为**声明（claims）**的标准字段，例如 `sub`，其被定义为该令牌所属用户的 ID。
+
+JWT 与 JWE 或 JWS 对象的主要区别在于，JWT 对象必须具有 JSON 有效载荷。JWE 和 JWS 的有效载荷可以是任何类型的数据。
+
+![关系图](PixPin_2026-12-10_10-25-47.webp)
+
+如果使用JWS格式的JWT,那么安全性实际上是通过HTTPS实现的,因为任何人截获了该JWT的话,就能直接解码得到payload.所以,只要对方拿到了token,就可以冒充原来的用户,不过,由于对方无法获取服务器的pepper,所以不能自己伪造token.
+### ch12: Single-sign on
+OAuth2有两种方案:
+![隐式授权](PixPin_2026-12-11_08-11-16.webp)
+
+![授权码模式](PixPin_2026-12-11_08-11-45.webp)
+
+隐式授权之所以不安全,是因为Token会经过浏览器转发,在浏览器历史和插件里可能留存记录,导致Token意外泄漏.
+
+在大多数情况下，应用程序使用 JWT 形式的令牌。虽然 OAuth 2 规范没有强制规定特定的令牌格式，但基于 OAuth 2 构建的 OIDC 协议强制要求使用 JWT。因此，由于目前大多数实现都依赖于 OIDC，它们也采用了 JWT。
+
+相对于OAuth2,OIDC引入了一个额外的ID Token,后端将响应码Code和客户端凭据发送给IdP后,IdP除了返回Access Token之外,还会返回一个ID Token,该ID Token用于识别用户到底是谁.
+
+>之所以不用Access Token承载用户ID等独特信息,是因为OAuth2没有这样规定.
+### ch13: OpenID Connect
+OAuth2流程中,授权码只在客户端和授权服务器之间流转,而Token只在客户端和后端服务器之间流转,但如果授权码被窃取了,并且用户凭证也被窃取了,那么攻击者就可以获取到Token.
+
+为了解决这个问题,哭护短会在将用户重定向到身份验证之前生成一对数据,称为代码挑战和代码验证.
+
+代码挑战在重定向时会被发给授权服务器,当用户用授权码请求Token时,必须提供正确的代码验证,否则就拒绝这次请求.
+
+上述流程被称为PKCE(Proof Key for Code Exchange).
+
+另一个安全机制是Refresh Token,Refresh Token用于向授权服务器请求Access Token.
+
+问题在于,我们需要确保刷新令牌不能泄露,以下是一些管理刷新令牌的最佳实践，以确保您的应用程序安全并能够抵御攻击：
+
+*   **最小化作用域（Minimize scopes）**：签发作用域受限的刷新令牌，以限制它们提供的访问级别。这样，即使刷新令牌被泄露，损害也被控制在特定、较不敏感的资源范围内。
+*   **实施令牌轮换（Implement token rotation）**：启用刷新令牌轮换，即每次使用旧令牌时都会签发一个新刷新令牌，并立即使先前的令牌失效。这使得攻击者更难重用窃取的令牌，因为令牌在单次使用后就会失效。
+*   **设置过期时间并启用撤销（Set expiration and enable revocation）**：为刷新令牌配置过期时间，并允许授权服务器在检测到可疑活动时撤销它们。这降低了长期滥用的风险，并让您能更好地控制令牌的生命周期。
+### ch14: Passwordless login
+Magic Link流程中,应用生成一个唯一的链接并通过邮件发送给用户,用户点击链接即可进行身份验证.
+
+必须采取以下几项安全预防措施以防止滥用：
+*   **首先，链接应快速过期**——通常在 5 到 15 分钟内——以在链接被拦截时，最大限度地降低未经授权访问的风险。
+*   **其次，电子邮件应包含清晰的品牌标识和熟悉的设计元素**，以便用户识别这是来自您应用程序的合法通信，从而降低网络钓鱼攻击的风险。
+*   **最后，链接绝不应以纯文本形式包含在电子邮件正文中**；它应该只存在于可点击的链接内，以防止意外暴露或泄露。
+
+另一个无密码登录的方式为一次性验证码(OTP),通常为具有五分钟或更短有效期的六位数字,通过邮件或者短信发送.
+
+需要指出的是，尽管 OTP 比静态密码更能增强安全性，但它仍然存在一些漏洞，例如网络钓鱼和中间人攻击。第 15 章将介绍 WebAuthn，这是一种更安全、更防网络钓鱼的身份验证方法。我们将讨论它如何通过使用公钥加密和生物特征或硬件身份验证器来实现无密码身份验证。
+
+### ch15: WebAuthn
+生物特征认证和硬件安全密钥是无密码认证方法，它们以高度安全且便捷的方式验证用户身份。它们不再依赖于你所知道的东西（如密码），而是依赖于你所拥有的特征（生物特征）或你所拥有的物品（物理安全密钥）。
+
+生物特征认证有以下几个方案:
+*   **指纹扫描（Fingerprint scanning）**——用于智能手机、笔记本电脑和安全系统。
+*   **面部识别（Facial recognition）**——通过快速的面部扫描解锁设备和账户。
+    *   如果系统没有3D深度传感器,可能会被照片或者视频欺骗,因此在高安全性环境中可靠性比较低
+*   **虹膜或视网膜扫描（Iris or retina scanning）**——用于高安全性环境中的精确身份识别。虹膜扫描分析眼睛的彩色环；视网膜扫描绘制眼底血管图，侵入性更强。
+    *   最安全,但硬件难度高
+*   **语音识别（Voice recognition）**——根据语音模式识别用户。
+    *   存在显著风险,可通过录音或者AI合成进行欺骗
+*   **掌静脉扫描（Palm-vein scanning）**——用于高安全性系统，基于静脉图案进行非接触式身份验证。
+    *   无法复制和欺骗,具有极高安全性
+
+问题在于,生物特征认证系统不会存储你真实的指纹、面部或虹膜；相反，它会将这些特征转换为一种数学表示（模板）。当你尝试登录时，系统检查的是是否存在**高度相似**，而不是**完全一致**的匹配。
+
+如果你看过间谍电影，你可能见过这样的场景：坏人切断某人的手指来绕过指纹扫描仪，或者挖出眼球来欺骗虹膜扫描仪。经典的好莱坞黑客桥段，对吧？
+
+幸运的是，现实生活中的生物特征安全并没有那么容易破解。现代系统使用**活体检测（liveness detection）**来检查血流、肌肉运动和眨眼等现象，以确保生物特征输入连接到活生生的人。（抱歉了，坏人们。）
+
+硬件密钥的好处在于,其私钥永远不会泄露或者暴露,因此攻击者无法窃取或者重复使用它,而且由于只能在注册的网站上使用,因此钓鱼攻击也不会生效
+
+在WebAuthn流程中,我们假设用户已经注册，因为系统需要知道用户身份，并且需要为用户硬件设备注册一个公钥，以便进行身份验证。后端必须提供两个端点：
+
+*   一个用于向客户端提出随机challenge的端点
+*   一个用于验证客户端发送的数据的端点
+
+客户端负责对challenge进行签名,并将数据发送给后端.
+### ch16: Implementing service identity
+>**定义**：零信任（Zero trust）是一种安全原则，意味着绝不自动信任任何事物，无论它来自你的系统内部还是外部。相反，一切都需要验证：每个用户、每台设备以及每次服务请求。
+### ch17: Taming authorization
+不同服务的访问权限需要具有不同的级别,我们有三种访问控制(access control)模型:
+*   **基于角色的访问控制 (RBAC)**——如果你有正确的工牌（角色），你就能进。
+*   **基于属性的访问控制 (ABAC)**——如果你的工牌、部门和权限级别符合规则，你就能进。
+*   **基于关系的访问控制 (ReBAC)**——如果你认识对的人（有关系），你就能进。
+
+![图示](PixPin_2026-12-13_11-35-51.webp)
+
+RBAC的实现非常简单,但不够灵活,因为只有固定的几个角色可供分配,因此我们可以使用ABAC,只要请求者具有相应的属性就能访问特定的服务(如隶属于管理部门,属于中国地区,就可以访问中国地区的数据库).
+
+问题在于ABAC可能会变得相当复杂,各种属性之间的依赖关系也没有那么清晰,因此我们可以尝试ReBAC,只要请求者属于某个团队,或者被管理员授予了权限,那么就能够访问特定的资源,最常见的ReBAC模型就是共享文档.
+
+在一个物流平台上，调度员角色原本应该允许查看货运路线。但是，由于开发团队认为调度员需要完全控制权限，因此某个服务也允许调度员取消发货。事实上，某个服务允许调度员取消服务并非程序错误，而是对角色理解的误解。为了避免这种情况，请执行以下操作：
+
+*   集中定义角色语义，并做好文档记录。
+*   鼓励团队参考共享的访问控制规范或契约。
+*   避免将角色名称单独作为权限的真相来源。将角色与明确定义的能力或作用域绑定，或者将其与 ABAC 规则结合以获得更高的精确度。
+### 总结
+相当值得一看,过滤了很多数学细节,确实适合开发者.
 
 

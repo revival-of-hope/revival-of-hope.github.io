@@ -3,6 +3,7 @@ title: "非技术类阅读笔记"
 date: 2026-10-13T11:19:14+08:00
 image: 53656198_p0-必殺。.webp
 math: true
+draft: true
 ---
 # 语言
 ## 日语发音快速入门

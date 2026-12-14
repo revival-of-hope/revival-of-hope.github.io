@@ -36,6 +36,7 @@ image: 91461486_p0-骤雨.webp
 3. `深入浅出密码学`: 要想写出一个安全的网站,这本书是必读的.
 4. `Designing APIs with Swagger and OpenAPI`: 鉴于现在还是Rest的天下,所以学习OpenAPI还是很有必要的,而这本书讲的也很具体形象
 5. `GitHub Actions in Action`: Github Action确实很好用,尽管进了公司以后用的可能是自研平台,但原理还是相通的,这也是具体学习CI/CD的一个很好的途径
+6. `Learn Kubernetes in a Month of Lunches`: 这跟我们常见的`7天精通xxx`,`30天掌握xxx`的那种垃圾书没有任何可比之处,一上来并没有直接用什么控制平面和数据平面这样的概念来糊弄新手,而是实打实地一步步教学,由浅入深,相当不错.
 
 #### 架构/数据库
 - `Redis设计与实现`: 分量很重,做好准备去读,但收获会很大
@@ -64,7 +65,7 @@ image: 91461486_p0-骤雨.webp
 #### 应用
 - `RAG with Python Cookbook`: 真真正正讲RAG的,而不是直接从langchain调用个模型来就生成embedding了,偏向实操.
 - `Agentic Coding with OpenAI Codex CLI`: 不仅仅是教Codex,而是在教在Agent时代怎么用Agent,非常详细易懂
-- `深入理解AI Agent`: 大佬编写的在线书籍,具有一定基础后来看简直是享受
+- `深入理解AI Agent`: 大佬编写的在线书籍,具有一定基础后再阅读简直是享受
 
 
 ### 高级
