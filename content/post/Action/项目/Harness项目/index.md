@@ -2649,13 +2649,342 @@ Agent状态栏通过记录任务的进度(TODO)和摘要,来确保LLM能够迅�
 #### 总结
 我们的上下文工程可以很简单,分为以下几步:
 1. 优化工具调用的结果处理,其中,联网搜索是目前最容易引入一大堆无关token的工具.
-2. 引入专门的上下文管理器,在工具调用和llm对话之间作为中间层
+2. 引入专门的上下文管理器ContextManager,在工具调用和llm对话之间作为中间层
 3. 对话压缩指令由我们异步传输给llm(因此需要先将模型改成异步的),将长对话压缩成带有状态信息的精简对话
    1. 其实也没其他方法可以进行压缩处理了,总不能开一个本地小模型吧
 
 至于滑动窗口我是最不推荐的,尽管无脑,但用户最开始的指令很有可能是最重要的.
 
 ### 优化联网搜索和支持下载
+原来的联网搜索过于宽泛,只会带着关键词在bing,ddg等引擎里查找,最起码我们需要支持特定的域名查找和资源下载.
+
+先扩充一下原来ddgs的功能:
+```py
+import json
+from typing import Literal
+from urllib.parse import urlsplit
+
+from ddgs import DDGS
+from pydantic import Field
+
+from harness.tools.base import BaseTool, ToolParams
+
+
+class DDGSSearchParams(ToolParams):
+    query: str = Field(
+        min_length=1,
+        description="Search query. Supports site: and filetype: operators.",
+    )
+
+    max_results: int = Field(
+        default=10,
+        ge=1,
+        le=20,
+        description="Maximum number of search results.",
+    )
+
+    region: str = Field(
+        default="wt-wt",
+        description="Search region, e.g. us-en, cn-zh.",
+    )
+
+    timelimit: Literal["d", "w", "m", "y"] | None = Field(
+        default=None,
+        description="Search within the past day, week, month or year.",
+    )
+
+    domain: str | None = Field(
+        default=None,
+        description="Restrict results to a domain and its subdomains.",
+    )
+
+
+class DDGSSearchTool(BaseTool[DDGSSearchParams]):
+    name = "ddgs_search"
+
+    description = (
+        "Search the internet for relevant information. "
+        "Returns titles, URLs and snippets."
+    )
+
+    params_model = DDGSSearchParams
+
+    def execute(self, params: DDGSSearchParams) -> str:
+        query = params.query
+        domain = params.domain
+
+        if domain:
+            domain = domain.strip().lower().rstrip(".")
+            query += f" site:{domain}"
+
+        results = DDGS(timeout=15).text(
+            query=query,
+            region=params.region,
+            timelimit=params.timelimit,
+            max_results=params.max_results * 2,
+        )
+
+        filtered = []
+
+        for item in results:
+            url = item.get("href", "")
+            host = urlsplit(url).hostname
+
+            if not host:
+                continue
+
+            if domain:
+                if host != domain and not host.endswith("." + domain):
+                    continue
+
+            filtered.append(
+                {
+                    "title": item.get("title", ""),
+                    "url": url,
+                    "snippet": item.get("body", "")[:500],
+                }
+            )
+
+            if len(filtered) >= params.max_results:
+                break
+
+        return json.dumps(filtered, ensure_ascii=False)
+```
+鉴于ddgs的`text`方法返回的是摘要,而非真正的网页,所以我们需要使用`extract`方法,用于提取指定网页的全部内容(包括html元素):
+```py
+import json
+
+from ddgs import DDGS
+from pydantic import Field
+
+from harness.tools.base import BaseTool, ToolParams
+from harness.tools.web.network import validate_public_url
+
+
+class WebFetchParams(ToolParams):
+    url: str = Field(
+        description="Public webpage URL.",
+    )
+
+    offset: int = Field(
+        default=0,
+        ge=0,
+        description="Starting character offset.",
+    )
+
+    max_chars: int = Field(
+        default=15000,
+        ge=1000,
+        le=50000,
+        description="Maximum number of characters to return.",
+    )
+
+
+class WebFetchTool(BaseTool[WebFetchParams]):
+    name = "web_fetch"
+
+    description = (
+        "Read the content of a public webpage in Markdown format. "
+        "Supports paginated reading of long webpages."
+    )
+
+    params_model = WebFetchParams
+
+    def execute(self, params: WebFetchParams) -> str:
+        validate_public_url(params.url)
+
+        result = DDGS(timeout=15).extract(
+            url=params.url,
+            fmt="text_markdown",
+        )
+
+        content = result["content"]
+
+        if not isinstance(content, str):
+            raise ValueError("Expected text content.")
+
+        end = params.offset + params.max_chars
+        has_more = end < len(content)
+
+        return json.dumps(
+            {
+                "url": params.url,
+                "total_chars": len(content),
+                "content": content[params.offset : end],
+                "has_more": has_more,
+                "next_offset": end if has_more else None,
+            },
+            ensure_ascii=False,
+        )
+```
+
+最后再加一个web下载工具:
+```py
+import json
+
+from pydantic import Field
+
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+from harness.tools.web.network import (
+    open_public_response,
+    iter_limited_bytes,
+)
+
+
+class WebDownloadParams(ToolParams):
+    url: str = Field(
+        description="Public resource URL.",
+    )
+
+    path: str = Field(
+        description="Destination path relative to the workspace.",
+    )
+
+    max_size_mb: int = Field(
+        default=50,
+        ge=1,
+        le=100,
+        description="Maximum download size in MiB.",
+    )
+
+
+class WebDownloadTool(FileTool[WebDownloadParams]):
+    name = "web_download"
+
+    description = (
+        "Download public internet resources into the workspace, "
+        "including PDFs, images, documents and archives. "
+        "Does not overwrite existing files."
+    )
+
+    params_model = WebDownloadParams
+
+    def execute(self, params: WebDownloadParams) -> str:
+        path = self.workspace.resolve(params.path)
+
+        max_bytes = params.max_size_mb * 1024 * 1024
+
+        size = 0
+        created = False
+
+        try:
+            with open_public_response(params.url) as response:
+                content_type = response.headers.get("content-type", "")
+
+                if "text/html" in content_type.lower():
+                    raise ValueError("URL returned HTML instead of a file.")
+
+                final_url = str(response.url)
+
+                with path.open("xb") as file:
+                    created = True
+
+                    for chunk in iter_limited_bytes(response, max_bytes):
+                        if size == 0 and path.suffix.lower() == ".pdf":
+                            if b"%PDF-" not in chunk[:1024]:
+                                raise ValueError("Invalid PDF signature.")
+
+                        file.write(chunk)
+                        size += len(chunk)
+
+                if size == 0:
+                    raise ValueError("Downloaded file is empty.")
+
+        except Exception:
+            if created:
+                path.unlink(missing_ok=True)
+
+            raise
+
+        return json.dumps(
+            {
+                "path": params.path,
+                "url": final_url,
+                "size_bytes": size,
+                "content_type": content_type,
+            },
+            ensure_ascii=False,
+        )
+```
+对于LLM来说,联网搜索时首先使用search.py查找资源列表,fetch.py用于具体检索url,download.py用于下载特定的资源.
+### 上下文管理器实现
+我们原来是将上下文管理交给Agent类来解决的,无论是用户输入,工具调用还是模型输出,我们统统都塞入了messages变量里.而这个messages本身是可以和Agent解耦的,我们就从这里入手,先做一个最简单的ContextManager出来:
+```py
+from copy import deepcopy
+from typing import cast
+
+from openai.types.responses import (
+    Response,
+    ResponseInputParam,
+    ResponseInputItemParam,
+    ResponseFunctionToolCall,
+)
+
+from harness.tools.base import ToolResult
+
+
+class ContextManager:
+    def __init__(self, compact_threshold: int):
+        self._messages: ResponseInputParam = []
+
+        self.compact_threshold = compact_threshold
+
+        self.input_tokens = 0
+        self.output_tokens = 0
+
+    def add_user_message(self, content: str) -> None:
+        self._messages.append(
+            {
+                "role": "user",
+                "content": content,
+            }
+        )
+
+    def add_response(self, response: Response) -> None:
+        for item in response.output:
+            self._messages.append(
+                cast(
+                    ResponseInputItemParam,
+                    item.model_dump(
+                        mode="json",
+                        exclude_none=True,
+                    ),
+                )
+            )
+
+        if response.usage is not None:
+            self.input_tokens = response.usage.input_tokens
+            self.output_tokens = response.usage.output_tokens
+
+    def add_tool_result(
+        self,
+        call: ResponseFunctionToolCall,
+        result: ToolResult,
+    ) -> None:
+        self._messages.append(
+            {
+                "type": "function_call_output",
+                "call_id": call.call_id,
+                "output": result,
+            }
+        )
+
+    def build_input(self) -> ResponseInputParam:
+        return deepcopy(self._messages)
+
+    def clear(self) -> None:
+        self._messages.clear()
+
+        self.input_tokens = 0
+        self.output_tokens = 0
+```
+- 值得注意的是这里的deepcopy函数,我们是复制了一个一模一样的数组出来开放给LLM使用,而将内部消息保留隐藏.
+
+目前我们还没有开始写压缩,所以上下文管理还是非常简单的
+
+### 异步化改造
+本质上就是不断加`async`和`await`,具体的工作全部放心由asyncio实现就行了.
 
 
 ## ch8: Aider与Hermes
