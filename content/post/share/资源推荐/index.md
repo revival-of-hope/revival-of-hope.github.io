@@ -61,11 +61,13 @@ image: 91461486_p0-骤雨.webp
 - `Hugging Face in Action`: 介绍怎么用Hugging Face的,说真的,新人第一次进网站都会被吓到劝退好不好,把你那个大头网站设计好行嘛,别总是加一堆找都找不到入口的功能了.
   - (11/1): 额没过几个礼拜就真的重构网站了,难道我有这么大的影响力😂
 - `Build a Large Language Model`: 看不懂论文,那就对了,但你要连这本书都看不懂,那还是回炉重造吧
+- `Build a DeepSeek Model (From Scratch)`: 原来,我一直是manning的粉丝啊😢,这么通俗的书是怎么写出来的
 
 #### 应用
 - `RAG with Python Cookbook`: 真真正正讲RAG的,而不是直接从langchain调用个模型来就生成embedding了,偏向实操.
 - `Agentic Coding with OpenAI Codex CLI`: 不仅仅是教Codex,而是在教在Agent时代怎么用Agent,非常详细易懂
 - `深入理解AI Agent`: 大佬编写的在线书籍,具有一定基础后再阅读简直是享受
+- `Build an AI Agent (From Scratch)`: from scratch中还没发现有任何一本质量稍差的呢
 
 
 ### 高级

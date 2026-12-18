@@ -10,12 +10,14 @@ math:
 >[!NOTE]
 >
 >目标: 结合WebSocket的FastAPI+Postgres+SQLModel+Redis+Kafka+Kubernetes+Prometheus+Grafana+pytest,做一个即时通讯(Instant Messaging)软件出来,前端采用普通的Zustand+React+TanStack Query(根据情况考虑是否用AI写前端).
-
 ## ch0: 前言
 1. 为什么做这个项目?
    1. 锻炼学习自己,有很多我不熟悉的领域,最多看过相关的书籍,但没有深入实践过
 2. 你跟其他IM软件的区别?
    1. 比较独特,至少Github上没找到技术栈选型完全一样的项目(即使是一些AI项目也只是部分重合)
+
+(12/18): 项目推进起来相当困难,因为这方面的系统书可以说是一本都没有,只讲Redis,只讲消息队列的书倒是不少,但专门教IM的书确实找不到,就连相关的开源仓库也没有几个值得一看的;只能逐个击破,自然很费劲.没有办法,agentic design吧.
+
 ## ch1: redis-py学习
 ### 初印象
 docker启动redis:
@@ -3137,6 +3139,133 @@ def admin_client(client: TestClient, monkeypatch):
 
 顺序还是一样,先实现models,再实现repo,接着实现service,最后实现依赖注入和router.
 
-### models设计
+### Agentic Design
+鉴于我们之前的架构非常优秀,所以这次让我重新试试AI一套生成,看看跟五个月前相比有没有显著的提升,结果发现,尽管来说会有某些细微的API理解问题,但基本来说是能生成一个非常合理的代码的:
 
+![示意图](PixPin_2026-12-15_15-33-07.webp)
+
+也就是说,AI现在真的能够听懂我的指令和理解代码架构了😇
+
+看一下它的models设计:
+```py
+class Chat(SQLModel, table=True):
+    __tablename__: str = "chats"
+
+    id: int = Field(default=None, primary_key=True)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        nullable=False,
+        sa_type=DateTime(timezone=True),
+    )
+
+
+class ChatMember(SQLModel, table=True):
+    __tablename__: str = "chat_members"
+
+    chat_id: int = Field(foreign_key="chats.id", primary_key=True)
+    user_id: int = Field(foreign_key="users.id", primary_key=True, index=True)
+    joined_at: datetime = Field(
+        default_factory=utc_now,
+        nullable=False,
+        sa_type=DateTime(timezone=True),
+    )
+
+
+class Message(SQLModel, table=True):
+    __tablename__: str = "messages"
+
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(content)) > 0 AND length(content) <= 4000",
+            name="ck_message_content",
+        ),
+        Index("ix_messages_chat_created_id", "chat_id", "created_at", "id"),
+    )
+
+    id: int = Field(default=None, primary_key=True)
+    chat_id: int = Field(foreign_key="chats.id")
+    sender_id: int = Field(foreign_key="users.id")
+    content: str = Field(min_length=1, max_length=4000, nullable=False)
+    created_at: datetime = Field(
+        default_factory=utc_now,
+        nullable=False,
+        sa_type=DateTime(timezone=True),
+    )
+```
+这个拆分是相当干净的,没有任何冗余的设计,过关!
+
+repo层:
+```py
+from sqlmodel import desc, select, asc, col
+
+from app.models.chats import Chat, ChatMember, Message
+from app.repo.base import BaseRepo
+from app.repo.dto import ChatCreateDTO, ChatListDTO, MessageCreateDTO, MessageListDTO
+
+
+class ChatRepo(BaseRepo):
+
+    def create_chat(self, dto: ChatCreateDTO) -> Chat:
+        chat = Chat()
+        self._session.add(chat)
+        self._session.flush()
+
+        self._session.add_all(
+            [
+                ChatMember(chat_id=chat.id, user_id=dto.user_id),
+                ChatMember(chat_id=chat.id, user_id=dto.member_id),
+            ]
+        )
+        self._session.flush()
+        return chat
+
+    def get_chat_by_id(self, chat_id: int) -> Chat | None:
+        return self._session.get(Chat, chat_id)
+
+    def get_chat_members(self, chat_id: int) -> list[ChatMember]:
+        statement = (
+            select(ChatMember)
+            .where(ChatMember.chat_id == chat_id)
+            .order_by(asc(ChatMember.user_id))
+        )
+        return list(self._session.exec(statement).all())
+
+    def get_chat_member(self, chat_id: int, user_id: int) -> ChatMember | None:
+        return self._session.get(ChatMember, (chat_id, user_id))
+
+    def get_chats_list(self, dto: ChatListDTO) -> list[Chat]:
+        statement = (
+            select(Chat)
+            .join(ChatMember, col(ChatMember.chat_id) == col(Chat.id))
+            .where(ChatMember.user_id == dto.user_id)
+            .order_by(desc(Chat.created_at), desc(Chat.id))
+            .offset(dto.offset)
+            .limit(dto.limit)
+        )
+        return list(self._session.exec(statement).all())
+
+    def has_user_chats(self, user_id: int) -> bool:
+        statement = select(ChatMember).where(ChatMember.user_id == user_id).limit(1)
+        return self._session.exec(statement).first() is not None
+
+    def create_message(self, dto: MessageCreateDTO) -> Message:
+        message = Message(
+            chat_id=dto.chat_id,
+            sender_id=dto.sender_id,
+            content=dto.content,
+        )
+        self._session.add(message)
+        self._session.flush()
+        return message
+
+    def get_messages_list(self, dto: MessageListDTO) -> list[Message]:
+        statement = (
+            select(Message)
+            .where(Message.chat_id == dto.chat_id)
+            .order_by(desc(Message.created_at), desc(Message.id))
+            .offset(dto.offset)
+            .limit(dto.limit)
+        )
+        return list(self._session.exec(statement).all())
+```
 
