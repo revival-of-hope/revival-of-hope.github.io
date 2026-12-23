@@ -10,6 +10,36 @@ math:
 >[!NOTE]
 >
 >目标: 结合WebSocket的FastAPI+Postgres+SQLModel+Redis+Kafka+Kubernetes+Prometheus+Grafana+pytest,做一个即时通讯(Instant Messaging)软件出来,前端采用普通的Zustand+React+TanStack Query(根据情况考虑是否用AI写前端).
+
+路线图:
+```mermaid
+
+block-beta
+    columns 3
+
+    A["01 · 基础业务系统<br/>Auth / Chat"]
+    B["02 · 事件驱动架构<br/>Redis"]
+    C["03 · 实时通信<br/>WebSocket"]
+
+    F["06 · 分布式架构<br/>Kafka / Outbox"]
+    E["05 · 前端开发<br/>React / TypeScript"]
+    D["04 · IM 功能完善<br/>群聊 / 消息状态"]
+
+    G["07 · 工程化部署<br/>Docker / CI/CD / K8s"]
+    H["08 · 性能与监控<br/>Prometheus / Grafana"]
+    space
+
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E --> F
+    F --> G
+    G --> H
+
+    classDef default fill:#F1F5F9,stroke:#94A3B8,color:#334155,stroke-width:1px
+```
+
 ## ch0: 前言
 1. 为什么做这个项目?
    1. 锻炼学习自己,有很多我不熟悉的领域,最多看过相关的书籍,但没有深入实践过
@@ -3268,4 +3298,22 @@ class ChatRepo(BaseRepo):
         )
         return list(self._session.exec(statement).all())
 ```
+
+一直到api层,我都挑不出有什么太大的毛病,只好承认它活儿干的确实不错,借过一下,就这样吧,让我们把心智负担转移到后面的redis和websocket上.
+
+## ch5: redis接入
+### Redis学习的问题
+非常好奇其他人是怎么学习Redis的,总不能全都是源码大神吧,我到现在都没能找到一本能够深入浅出讲一讲Redis的书,全都是API调用.
+
+![竟无一人能解朕燃眉之急](PixPin_2026-12-18_14-46-42.webp)
+
+照理来说,这么热门的技术,总该有一两个大神能够为我们解惑一二,遗憾的是,并没有,写得非常一般的`Redis in action`甚至还是13年出版的,而在这十年里的主流出版社中,Redis的名字也只是偶尔在角落里被提到,并没有相关的专著.
+
+稍微了解了一个插曲,Redis以前一直采用宽松的BSD许可证,而在24年却开始使用更加严格的许可证,导致社区分裂出了另一个开源数据库Valkey(官网写明Open Soure Forever来讽刺Redis),现隶属于Linux基金会,并获得了大量公司的支持.后来Redis在25年又重新使用了AGPL许可证,额算是一个认错吧.
+
+但这完全不能解释Redis相关著作为什么如此稀少,又有难度,又有热度,为什么没人愿意分享,不得而知.
+
+因此,我只能寄希望于网络文章了,反正官方文档也是依托,看了跟没看差不多.
+
+
 

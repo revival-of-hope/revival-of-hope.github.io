@@ -3584,7 +3584,13 @@ metadata:
 - Suggested improvements
 ```
 
-但它很有可能会带上一大堆脚本,配置文件和参考文档.
+但它很有可能会带上一大堆脚本,配置文件和参考文档,我们不可能全都一次性读进去.
+
+根据渐进式披露法则,我们一开始读Skill.md的metadata和本地路径,模型在必要时再读取正文(由模型自主判断),其余附件按需读取即可.
+
+目前,我们还是不打算引入额外的工具执行机制,毕竟sandbox还没有,安全隐患太大,换句话说,我们只支持递归读写纯文本的skill,不支持任何的脚本执行.这种的skill多为经验/指导型,结构也不复杂,很适合我们目前阶段的开发难度.
+
+
 ### pyyaml库使用
 核心就两个函数,一个`safe_load`,一个`safe_dump`:
 ```py
@@ -3642,4 +3648,354 @@ print(text)
 ```
 
 可以发现,pyyaml只能解析metadata,不能解析正文内容,因此我们需要先对文本进行分离,正文部分由文本工具负责即可.
+### 设计规划
+>按照惯例,skills都是放在项目根目录的`.agents`文件夹里的,所以我们也只会在项目根目录下创建和读取skill,这也乐得清闲.
 
+我们需要支持这几个方法:
+1. skill发现: 其实就是分离读取metadata即可,这一步不会保留正文
+2. skill加载: 当需要执行某skill时,直接到对应路径下读取,鉴于我们已经有了文本读取工具,所以就完全不需要了.
+3. skill创建: 在文件夹中创建skills.md
+
+总之,我们只需要写两个工具,让llm去`.agents`下读取metadata和创建skill即可.不过,出于拓展起见,我们还是在tools下创建一个skills文件夹,日后是很有可能引入一大堆相关工具的.
+### 创建工具
+1. create:
+
+```py
+import json
+import re
+import yaml
+
+from harness.models.typing import ToolResult
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+
+
+class CreateSkillParams(ToolParams):
+    name: str
+    description: str
+    content: str
+
+
+class CreateSkillTool(FileTool[CreateSkillParams]):
+    name = "create_skill"
+
+    description = (
+        "Create a new skill in the project's .agents/skills directory. "
+        "Provide its name, description and Markdown instructions. "
+        "Existing skills will not be overwritten."
+    )
+
+    params_model = CreateSkillParams
+
+    def execute(self, params: CreateSkillParams) -> ToolResult:
+        if len(params.name) > 64 or not re.fullmatch(
+            r"[a-z0-9]+(?:-[a-z0-9]+)*", params.name
+        ):
+            raise ValueError("Invalid skill name")
+
+        if not params.description.strip() or len(params.description) > 1024:
+            raise ValueError("Invalid skill description")
+
+        root = self.workspace.root.resolve()
+
+        path = root / ".agents" / "skills" / params.name / "SKILL.md"
+
+        if not path.resolve().is_relative_to(root):
+            raise ValueError("Path outside workspace")
+
+        metadata = yaml.safe_dump(
+            {
+                "name": params.name,
+                "description": params.description,
+            },
+            allow_unicode=True,
+            sort_keys=False,
+        )
+
+        content = f"---\n{metadata}---\n\n{params.content.strip()}\n"
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        with path.open("x", encoding="utf-8") as file:
+            file.write(content)
+
+        return json.dumps(
+            {
+                "name": params.name,
+                "path": path.relative_to(root).as_posix(),
+            },
+            ensure_ascii=False,
+        )
+```
+
+2. read:
+```py
+import json
+from pathlib import Path
+
+import yaml
+
+from harness.models.typing import ToolResult
+from harness.tools.base import ToolParams
+from harness.tools.files.base import FileTool
+
+
+class ReadSkillsParams(ToolParams):
+    pass
+
+
+class ReadSkillsTool(FileTool[ReadSkillsParams]):
+    name = "read_skills"
+
+    description = (
+        "Discover available skills in the project's .agents/skills directory. "
+        "Returns their names, descriptions and relative file paths. "
+        "Use the text reading tool to read the full SKILL.md "
+        "when a skill is relevant to the current task."
+    )
+
+    params_model = ReadSkillsParams
+
+    @staticmethod
+    def read_metadata(path: Path) -> dict:
+        with path.open("r", encoding="utf-8-sig") as file:
+            if file.readline().rstrip() != "---":
+                raise ValueError("Missing YAML frontmatter")
+
+            lines = []
+
+            for line in file:
+                if line.rstrip() == "---":
+                    break
+
+                lines.append(line)
+            else:
+                raise ValueError("Unclosed YAML frontmatter")
+
+        metadata = yaml.safe_load("".join(lines))
+
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid skill metadata")
+
+        for key in ("name", "description"):
+            value = metadata.get(key)
+
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Invalid skill field: {key}")
+
+        return {
+            "name": metadata["name"],
+            "description": metadata["description"],
+        }
+
+    def execute(self, params: ReadSkillsParams) -> ToolResult:
+        root = self.workspace.root.resolve()
+        skills_dir = root / ".agents" / "skills"
+
+        skills = []
+        errors = []
+
+        for path in sorted(skills_dir.glob("*/SKILL.md")):
+            try:
+                if not path.resolve().is_relative_to(root):
+                    raise ValueError("Path outside workspace")
+
+                metadata = self.read_metadata(path)
+
+                skills.append(
+                    {
+                        **metadata,
+                        "path": path.relative_to(root).as_posix(),
+                    }
+                )
+
+            except (OSError, ValueError, yaml.YAMLError) as exc:
+                errors.append(
+                    {
+                        "path": path.relative_to(root).as_posix(),
+                        "error": str(exc),
+                    }
+                )
+
+        return json.dumps(
+            {"skills": skills, "errors": errors},
+            ensure_ascii=False,
+        )
+```
+### 测试效果
+指示:
+```bash
+User: 创建一个ppt制作skill,最好参考官方codex的实现
+```
+自然,让deepseek这个低手来做,是不太可能做好的,他调用了将近上百轮工具了,才勉强做出来,没看出来难度在哪里.
+![示意图](PixPin_2026-12-18_12-03-00.webp)
+
+最终回答摘要如下:
+
+在 `.agents/skills/ppt-create/` 下新建了一个完整的 PPT 制作 skill，**忠实参考了 OpenAI Codex 官方 `slides` skill**（`openai/skills` → `skills/.curated/slides`）的实现：
+
+```md
+.agents/skills/ppt-create/
+├── SKILL.md                       # 核心说明：工作流、写作规则、校验命令（标注来源于官方 slides skill）
+├── references/
+│   └── pptxgenjs-helpers.md       # 助手 API + 依赖说明
+├── scripts/                       # 官方校验脚本（原样打包）
+│   ├── render_slides.py           # .pptx/.pdf → 每页 PNG，便于视觉检查
+│   ├── slides_test.py             # 检测内容溢出画布
+│   ├── create_montage.py          # 拼缩略图总览
+│   ├── detect_font.py             # 检测缺失/替换字体
+│   └── ensure_raster_image.py     # 矢量/异常图片转 PNG
+├── assets/
+│   ├── pptxgenjs_helpers/         # 9 个 JS 助手模块（原样打包）
+│   └── slides-small.svg / slides.png
+├── agents/openai.yaml             # Codex 界面元数据（已改名适配 $ppt-create）
+└── LICENSE.txt                    # Apache-2.0（保留官方许可）
+```
+
+
+下载官方仓库时我解压了一份完整仓库。本环境的 `file_delete` 只能删单个文件、不能递归删非空目录（`WinError 145` / `Errno 13`），也没有 shell，所以：
+- 我已删除所有能删的临时产物（`agents_test_extract/`、`.uv-cache/slides_staging/`、以及 zip 压缩包等）。
+- **仍遗留一个目录：`openai_skills_extract/`**（约 700 个文件，整个 openai-skills 仓库的副本），超出工具能力无法递归清除。
+
+抱歉这处没能在会话内自动清理干净——但交付的 skill 本身完整、可用且已注册。
+
+![勉强过关](PixPin_2026-12-18_12-09-19.webp)
+
+- 最难绷的是一开始搜的竟然是A公司的repo,而让它参考就真的把整个zip给我下载下来了
+- 鉴于没有gpt的api,也就不做对比实验了.
+
+
+
+### 总结
+推荐的实践是把skills接入到系统提示词里面,即在harness启动时就率先读取所有的skill并作为系统提示词注入.
+
+不过嘛,这样一来,我们就需要让skill独立于普通工具之外(需要单独编写类和函数),还必须单独处理上下文,尽管能做,但会让项目立马变得复杂起来,看起来也头痛,但收益的话并没有那么那么高,所以暂时搁置.
+
+## 断章: MCP接入和Memory实现
+>不能接MCP的Harness就不是Harness,商业软件不可能随便让你用hack api的,所以只能通过暴露的MCP接口来规范获取所需的信息.
+
+很明显,MCP是一个动态工具,不应该和工具列表一起注入到系统提示词里,不然就会频繁破坏KV Cache,也需要单独做一个工具类出来.
+
+但凭借尽可能简化的原则,我们干脆让Tool和MCP共用一个Registry,少干点脏活累活.
+
+不过嘛,鉴于MCP本身的原理相当简单(对接server,获取工具的描述和参数即可),所以我们就不强行接进来污染代码了,而是直接跳过它,反正我们的harness也就用来写写代码了,该有的操作全部用bash执行也没什么问题.
+
+说真的,Memory的实现其实也非常简单,做一个关于用户基本信息的json或者md文档即可,每次用户输入时,传入该记忆即可.
+
+尽管实现不麻烦,但效果却是挺好的,一个知道你在哪个国家生活,学历水平和专业水平的LLM,肯定是比一无所知的LLM更懂你的.
+
+鉴于这需要持久化在系统根目录,比较有风险,所以我们也跳过,反正写代码也不需要知道你是谁.
+
+>上面讲的是长期记忆,短期记忆的话就是针对某一轮对话来说的,实际上还是通过向LLM发送摘要请求实现的,因此就靠之前的上下文压缩机制就大致能用了.
+
+## ch9: 多Agent编排
+### 构想
+如果一个Agent能够把脏活累活交给小弟去干,自己只负责指挥,那舒适度上来了,效果肯定也是杠杠的.
+
+从技术角度上,我们看看这需要我们做什么:
+1. Agent派生: 允许主Agent派生子Agent,不允许层层派生,不仅浪费Token,效果反而会打折扣
+2. 任务转接: 允许主Agent将子任务派发给子Agent,子Agent只需要完成任务后提供交付物即可,隔离开无意义的工具调用和其他上下文.
+3. 生命周期管理: 子Agent在完成任务后必须被立刻回收,而主Agent只有在所有子Agent完成任务后,再完成用户交付任务后才能被回收
+
+事实上,这也推动我们去重构项目,把Agent本身也视作工具AgentTool,当Harness启动时,自动调用AgentTool,只有用户明确要求使用多Agent时才会调用其他AgentTool(否则太烧钱了).
+
+### 异步修改
+鉴于原先的BaseTool只支持同步调用,而现在的多Agent需要异步执行,所以我们略作修改,让同步工具和异步工具都能使用同一个方法:
+```py
+async def run(self, arguments: str) -> ToolResult:
+        params = self.params_model.model_validate_json(arguments)
+        if inspect.iscoroutinefunction(self.execute):
+            return await self.execute(params)
+
+
+        task = asyncio.create_task(asyncio.to_thread(self.execute, params))
+        try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not task.cancelled():
+                try:
+                    pending_result = task.result()
+                    if inspect.iscoroutine(pending_result):
+                        pending_result.close()
+                    elif isinstance(pending_result, asyncio.Future):
+                        pending_result.cancel()
+                except Exception:
+                    pass
+            raise
+
+        if inspect.isawaitable(result):
+            return await result
+        return result
+```
+
+这个方法非常难看懂,我们逐个进行拆分:
+
+1. 判断是否为协程函数,若是则直接执行,不再继续判断:
+```py
+if inspect.iscoroutinefunction(self.execute):
+    return await self.execute(params)
+```
+2. 若为同步函数,则先包装到额外线程中,再通过`create_task`包装为一个异步task:
+```py
+task = asyncio.create_task(asyncio.to_thread(self.execute, params))
+```
+3.`try-except`块用于保护task,例如用户回收或者终止了子Agent,我们是无法直接终止子Agent还在运行的各种工具的,因此我们需要先等待所有工具完成,再回收子Agent:
+```py
+try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            if not task.cancelled():
+                try:
+                    pending_result = task.result()
+                    if inspect.iscoroutine(pending_result):
+                        pending_result.close()
+                    elif isinstance(pending_result, asyncio.Future):
+                        pending_result.cancel()
+                except Exception:
+                    pass
+            raise
+```
+### Agent as a tool
+要想把Agent作为工具,就需要给他提供参数,按照我目前的设计,一个Agent只需要一个参数task即可,描述需要做的工作和需要交付的产物.
+
+对于主Agent和子Agent,自然要有两种不同的系统提示词,不然会出问题,目前的设计很简单:
+```py
+ROOT_INSTRUCTIONS = """\
+You are the main agent responsible for fulfilling the user's request.
+
+When delegation is available and beneficial, delegate independent,
+self-contained subtasks to workers. Include all necessary context,
+constraints, and expected outcomes in each task.
+
+Avoid unnecessary delegation and overlapping modifications.
+Evaluate and integrate worker results, resolve remaining issues,
+and deliver the final result to the user.
+"""
+
+WORKER_INSTRUCTIONS = """\
+You are a worker agent responsible for completing an assigned task.
+
+Execute the task independently using the available tools.
+Respect its scope and constraints without expanding into unrelated work.
+
+Return a concise, complete deliverable with relevant evidence,
+modified file paths, and unresolved issues where applicable.
+"""
+```
+
+
+## 插曲: 启动特效和全屏输出
