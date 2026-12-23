@@ -3970,8 +3970,17 @@ try:
             raise
 ```
 ### Agent as a tool
-要想把Agent作为工具,就需要给他提供参数,按照我目前的设计,一个Agent只需要一个参数task即可,描述需要做的工作和需要交付的产物.
-
+要想把Agent作为工具,就需要给他提供参数,按照我目前的设计,一个Agent只需要一个参数task即可,描述需要做的工作和需要交付的产物:
+```py
+class AgentParams(ToolParams):
+    task: str = Field(
+        min_length=1,
+        description=(
+            "A self-contained task including the necessary context, "
+            "constraints, and expected deliverable."
+        ),
+    )
+```
 对于主Agent和子Agent,自然要有两种不同的系统提示词,不然会出问题,目前的设计很简单:
 ```py
 ROOT_INSTRUCTIONS = """\
@@ -3997,5 +4006,522 @@ modified file paths, and unresolved issues where applicable.
 """
 ```
 
+接下来就是最主要的Agent类了,其中很多方法都是我们之前已经实现过的,只加了一点修饰,所以没必要惊慌:
+```py
+class Agent(BaseTool[AgentParams]):
+    name = "delegate_agent"
+    description = (
+        "Spawn one short-lived worker for a self-contained subtask. "
+        "Returns only its final deliverable. Use separate calls for independent "
+        "read-only or non-overlapping tasks; never parallelize conflicting writes."
+    )
+    params_model = AgentParams
+
+    def __init__(self, model: Model, *, worker: bool = False) -> None:
+        self.model = model
+        self.worker = worker
+        self.context = ContextManager(settings.WINDOW_SIZE)
+        self.compressor = ContextCompressor(model, self.context)
+        self._remaining = 0
+
+    @property
+    def instructions(self) -> str:
+        role = WORKER_INSTRUCTIONS if self.worker else ROOT_INSTRUCTIONS
+        return f"{self.model.instructions}\n\n{role}"
+
+    def _emit(self, message: str, *, end: str = "\n") -> None:
+        if not self.worker:
+            print(message, end=end, flush=True)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        self.context.clear()
+
+    async def chat(self, user_input: str) -> str:
+        self._remaining = 0 if self.worker else settings.MAX_SUBAGENTS
+        try:
+            if self.context.should_compact():
+                await self._compact_context()
+            self.context.add_user_message(user_input)
+            return await self._run()
+        finally:
+            self._remaining = 0
+
+    async def execute(self, params: AgentParams) -> ToolResult:
+        if self._remaining <= 0:
+            raise PermissionError("Delegation unavailable or subagent budget exhausted")
+
+        # No await before decrement: concurrent workers cannot overspend.
+        self._remaining -= 1
+        async with Agent(self.model, worker=True) as child:
+            result = await child.chat(params.task)
+            if not result.strip():
+                raise RuntimeError("Worker returned an empty deliverable")
+            return result
+
+    async def _compact_context(self) -> None:
+        self._emit("[Context] 正在压缩历史上下文...")
+        try:
+            applied = await self.compressor.compact()
+            self._emit("[Context] 压缩完成。" if applied else "[Context] 未应用摘要。")
+        except Exception as exc:
+            self._emit(f"[Context] 压缩失败: {exc}")
+
+    async def _run(self) -> str:
+        for _ in range(settings.MAX_LOOP):
+            response = await self.stream_response()
+            self.context.add_response(response)
+            calls = [item for item in response.output if item.type == "function_call"]
+
+            if not calls:
+                return response.output_text
+
+            results = await self._execute_calls(calls)
+            for call, result in zip(calls, results, strict=True):
+                self.context.add_tool_result(call=call, result=result)
+
+            if self.context.should_compact():
+                await self._compact_context()
+
+        raise ResponseFailed("max_rounds", "Maximum model rounds exceeded")
+
+    async def _execute_calls(
+        self, calls: list[ResponseFunctionToolCall]
+    ) -> list[ToolResult]:
+        results: list[ToolResult] = []
+        for parallel, batch in groupby(
+            calls, key=lambda call: call.name == self.name
+        ):
+            if parallel:
+                async with asyncio.TaskGroup() as group:
+                    tasks = [
+                        group.create_task(self.execute_tool(call))
+                        for call in batch
+                    ]
+                results.extend(task.result() for task in tasks)
+            else:
+                for call in batch:
+                    results.append(await self.execute_tool(call))
+        return results
+
+    async def stream_response(self) -> Response:
+        self._emit("Thinking: ", end="")
+        messages = self.context.build_input()
+        async with await self.model(
+            messages, instructions=self.instructions
+        ) as stream:
+            async for event in stream:
+                match event.type:
+                    case "response.reasoning_text.delta" | "response.output_text.delta":
+                        self._emit(event.delta, end="")
+                    case "response.reasoning_text.done":
+                        self._emit("\nAssistant: ", end="")
+                    case "response.completed":
+                        self._emit("\n")
+                        return event.response
+                    case "response.incomplete":
+                        details = event.response.incomplete_details
+                        raise ResponseIncomplete(
+                            details.reason or "unknown" if details else "unknown"
+                        )
+                    case "response.failed":
+                        error = event.response.error
+                        raise ResponseFailed(
+                            error.code if error else "unknown",
+                            error.message if error else "unknown",
+                        )
+        raise ResponseFailed(
+            "stream_interrupted", "Stream ended without a completed response."
+        )
+
+    async def execute_tool(
+        self, call: ResponseFunctionToolCall
+    ) -> ToolResult:
+        self._emit(f"[Tool] {call.name}\n[Arguments] {call.arguments}")
+        if self.worker and call.name == self.name:
+            return '{"error":"PermissionError","message":"Workers cannot delegate"}'
+        return await self.model.registry.run(name=call.name, arguments=call.arguments)
+```
+
+其中,这一部分代码最难懂:
+```py
+    async def _execute_calls(
+        self, calls: list[ResponseFunctionToolCall]
+    ) -> list[ToolResult]:
+        results: list[ToolResult] = []
+        for parallel, batch in groupby(
+            calls, key=lambda call: call.name == self.name
+        ):
+            if parallel:
+                async with asyncio.TaskGroup() as group:
+                    tasks = [
+                        group.create_task(self.execute_tool(call))
+                        for call in batch
+                    ]
+                results.extend(task.result() for task in tasks)
+            else:
+                for call in batch:
+                    results.append(await self.execute_tool(call))
+        return results
+```
+
+我们先将其改成更好懂的代码:
+```py
+async def _execute_calls(
+    self, calls: list[ResponseFunctionToolCall]
+) -> list[ToolResult]:
+    results: list[ToolResult] = []
+    i = 0
+
+    while i < len(calls):
+        # 普通工具：串行执行
+        if calls[i].name != self.name:
+            result = await self.execute_tool(calls[i])
+            results.append(result)
+            i += 1
+            continue
+
+        # 连续的 Agent 调用：并发执行
+        async with asyncio.TaskGroup() as group:
+            tasks = []
+
+            while i < len(calls) and calls[i].name == self.name:
+                task = group.create_task(self.execute_tool(calls[i]))
+                tasks.append(task)
+                i += 1
+
+        # 所有子 Agent 执行结束后，收集结果
+        for task in tasks:
+            results.append(task.result())
+
+    return results
+```
+calls是一轮对话中的所有工具调用,如果是普通工具,因为是线性的,所以阻塞执行即可,如果是派生Agent的调用,那么就用TaskGroup包装来并发执行,并搜集所有子Agent的结果,在某个子Agent异常时会默认取消其他子Agent.
+
+而且,在所有子Agent执行完毕之前,async with块尚未结束,主Agent也会阻塞.
+### 测试
+指令:
+```bash
+User: 调用两个子Agent快速浏览我的音乐库,分析我的音乐品味
+```
+
+![中间输出](PixPin_2026-12-23_13-51-08.webp)
+
+一个做的很不好的地方就是,子Agent的输出没有什么milestone,而窗口还是阻塞的,也就不知道目前执行到了哪一步,这是一个非常糟糕的用户体验.
+
+等了一两分钟,最终输出了一个还可以的分析...
+![老听众](PixPin_2026-12-23_13-55-51.webp)
 
 ## 插曲: 启动特效和全屏输出
+当我们通过终端启动一些harness的时候,都能看到一些很帅很帅的特效:
+
+![Codex](PixPin_2026-12-23_13-27-16.webp)
+
+不仅有全屏LOGO,还有驻留输入框,输出渲染,这统统属于TUI(Terminal User Interface)的范畴,对应的Python库是Textual,自然我对它的API是一窍不通的,让Agent跑一遍代码出来即可:
+
+```py
+
+LOGO = r"""
+██╗  ██╗ █████╗ ██████╗ ███╗   ██╗███████╗███████╗███████╗
+██║  ██║██╔══██╗██╔══██╗████╗  ██║██╔════╝██╔════╝██╔════╝
+███████║███████║██████╔╝██╔██╗ ██║█████╗  ███████╗███████╗
+██╔══██║██╔══██║██╔══██╗██║╚██╗██║██╔══╝  ╚════██║╚════██║
+██║  ██║██║  ██║██║  ██║██║ ╚████║███████╗███████║███████║
+╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝╚══════╝
+""".strip("\n")
+
+
+class HarnessApp(App[None]):
+    TITLE = "Harness"
+    CSS_PATH = "app.tcss"
+    BINDINGS = [
+        Binding("ctrl+q", "quit", "Quit", priority=True),
+    ]
+
+    def __init__(self, agent: Agent, workspace: Path, model_name: str) -> None:
+        super().__init__()
+        self.agent = agent
+        self.workspace = workspace
+        self.model_name = model_name
+        self._turn: asyncio.Task[None] | None = None
+        self._leaving = False
+        self._output_events: deque[tuple[str, str]] = deque()
+        self._live: Static | None = None
+        self._live_kind = ""
+        self._live_text = ""
+        self._logo_wide = True
+
+    def compose(self) -> ComposeResult:
+        yield Static(Text("HARNESS  /  AGENT WORKSPACE"), id="topbar")
+        with Vertical(id="welcome"):
+            yield Static(Text(LOGO), id="logo")
+            yield Static(Text("Your workspace. Your agent.\n\nEnter a task below to begin."), id="welcome-note")
+        yield VerticalScroll(id="transcript")
+        with Vertical(id="composer"):
+            yield Input(placeholder="Ask Harness to do something...", id="prompt")
+            yield Static(id="status")
+
+    def on_mount(self) -> None:
+        self.query_one("#transcript", VerticalScroll).display = False
+        self.agent.output = self._enqueue
+        self.set_interval(0.10, self._flush_output)
+        self._set_status("Ready")
+        self.query_one("#prompt", Input).focus()
+        self._resize_logo(self.size.width)
+
+    def on_resize(self, event) -> None:
+        self._resize_logo(event.size.width)
+
+    def _resize_logo(self, width: int) -> None:
+        # Use a short wordmark when the terminal is too narrow for ASCII art.
+        wide = width >= 64
+        if wide == self._logo_wide:
+            return
+        logo = self.query("#logo")
+        if logo:
+            self.query_one("#logo", Static).update(Text(LOGO if wide else "H A R N E S S"))
+            self._logo_wide = wide
+
+    def _set_status(self, state: str) -> None:
+        self.query_one("#status", Static).update(
+            Text(f"{state}  ·  {self.model_name}  ·  {self.workspace}  ·  Ctrl+Q quit")
+        )
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        prompt = event.value.strip()
+        if not prompt or self._leaving:
+            return
+        if self._turn is not None and not self._turn.done():
+            # Keep the draft in the fixed input field; do not start a second chat.
+            self._set_status("Busy — draft retained")
+            return
+
+        event.input.value = ""
+        self.query_one("#welcome", Vertical).display = False
+        self.query_one("#transcript", VerticalScroll).display = True
+        self._reset_live()
+        self._append("user", "YOU\n" + prompt)
+        self._set_status("Working · Enter to send when ready")
+        self._turn = asyncio.create_task(self._run_turn(prompt))
+
+    async def _run_turn(self, prompt: str) -> None:
+        try:
+            await self.agent.chat(prompt)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._enqueue("error", f"{type(exc).__name__}: {exc}")
+        finally:
+            if not self._leaving:
+                self._flush_output()
+                self._reset_live()
+                self._set_status("Ready")
+
+    def _enqueue(self, kind: str, text: str) -> None:
+        # Agent emits on the same asyncio loop. No blocking UI calls in Agent.
+        if not self._leaving:
+            self._output_events.append((kind, text))
+
+    def _reset_live(self) -> None:
+        self._live = None
+        self._live_kind = ""
+        self._live_text = ""
+
+    def _append(self, kind: str, text: str = "") -> Static:
+        widget = Static(Text(text), classes=f"message {kind}", markup=False)
+        self.query_one("#transcript", VerticalScroll).mount(widget)
+        return widget
+
+    def _render_live(self) -> None:
+        if self._live is None:
+            return
+        if self._live_kind == "answer":
+            self._live.update(Markdown(self._live_text, code_theme="monokai"))
+        else:
+            self._live.update(Text(self._live_text))
+
+    def _flush_output(self) -> None:
+        if not self._output_events or self._leaving:
+            return
+        transcript = self.query_one("#transcript", VerticalScroll)
+        # Follow streaming only when already near the bottom.
+        follow = transcript.scroll_y >= transcript.max_scroll_y - 2
+        dirty = False
+        while self._output_events:
+            kind, text = self._output_events.popleft()
+            if kind in ("reasoning", "answer"):
+                if self._live_kind != kind:
+                    if dirty:
+                        self._render_live()
+                    self._live = self._append(kind)
+                    self._live_kind = kind
+                    self._live_text = ""
+                self._live_text += text
+                dirty = True
+                continue
+
+            if dirty:
+                self._render_live()
+                dirty = False
+            self._reset_live()
+            if kind in ("log", "error"):
+                self._append(kind, text)
+            # start / phase / end mark boundaries, not chat content.
+
+        if dirty:
+            self._render_live()
+        if follow:
+            self.call_after_refresh(transcript.scroll_end, animate=False)
+
+    def action_quit(self) -> None:
+        self._leaving = True
+        self.exit()
+
+    async def shutdown_turn(self) -> None:
+        """Join running work before cwd closes the shared API client."""
+        self._leaving = True
+        if self._turn is not None:
+            if not self._turn.done():
+                self._turn.cancel()
+            try:
+                await self._turn
+            except asyncio.CancelledError:
+                pass
+        self.agent.output = None
+```
+- 原来Logo是直接硬编码一行行渲染的,我还以为真有什么其他的操作呢
+
+![启动效果](PixPin_2026-12-23_14-07-51.webp)
+
+![还不错其实](PixPin_2026-12-23_14-12-20.webp)
+
+>稍微包装一下,就可以放到网店里卖了,标价999的至尊版Harness,,适合学龄前儿童,支持上门安装,定制风格😉
+## ch10: 可观测性
+### 构想
+可观测性说起来高级,做起来很简单,就五个字: `日志可视化`,我们这个harness自然没必要整什么云原生,简单的用网页展示就差不多了,分为以下三步:
+1. 使用Loguru库统一收集日志
+2. 使用OpenTelemetry追踪异常
+3. 使用Grafana实现可视化日志
+
+### 实现
+自然,要一个个改文件调试这么麻烦的事情,还是丢给Agent来操作吧,但我一问Agent,它说有一个更合适的Phoenix库,能够一次性做到全链路追踪.
+
+这么偷懒的工具,我当然要试试看了,看了一下基本原理,还是需要OpenTelemetry去收集数据,然后再暴露端口给独立的Phoenix服务器.
+
+换句话说,所有的数据,本质上还是由OpenTelemetry提取的,至于终端日志我们可以暂时不加上,我们只需要在关键的接口处用OpenTelemetry装饰器包装即可,但由于相关的API是众所周知的难看,不具备任何可读性,依旧让Agent实现.
+
+代码举例:
+```py
+def _content(span: Span, direction: str, value: Any) -> None:
+    if not _CAPTURE:
+        return
+    value = _redact(value)
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    span.set_attribute(f"{direction}.value", text[:_LIMIT])
+    if not isinstance(value, str) and len(text) <= _LIMIT:
+        span.set_attribute(f"{direction}.mime_type", "application/json")
+```
+- 你就去看吧...
+
+关键的observe装饰器摘录如下:
+```py
+def observe(kind: str):
+    def decorator(func: Callable[P, Awaitable[R]]) -> Callable[P, Coroutine[Any, Any, R]]:
+        sig = signature(func)
+
+        @wraps(func)
+        async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            if _tracer is _noop:
+                return await func(*args, **kwargs)
+            values = sig.bind(*args, **kwargs).arguments
+            name, payload = func.__qualname__, None
+            attrs = {"openinference.span.kind": kind, "session.id": _session}
+            if kind == "AGENT":
+                name = "worker" if values["self"].worker else "main_agent"
+                payload = values["user_input"]
+            elif kind == "TOOL":
+                call = values["call"]
+                name, payload = call.name, _parse(call.arguments)
+                attrs.update({"tool.name": name, "harness.tool.call_id": call.call_id})
+            elif kind == "CHAIN":
+                name = "context.compact"
+
+            with _tracer.start_as_current_span(name, attributes=attrs, record_exception=_CAPTURE,
+                                               set_status_on_exception=False) as span:
+                if not span.is_recording():
+                    return await func(*args, **kwargs)
+                if payload is not None:
+                    _content(span, "input", payload)
+                try:
+                    result = await func(*args, **kwargs)
+                except asyncio.CancelledError:
+                    span.set_attribute("harness.outcome", "cancelled")
+                    span.set_status(Status(StatusCode.ERROR, "CancelledError"))
+                    raise
+                except Exception as exc:
+                    span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
+                    raise
+
+                value = _parse(result) if kind == "TOOL" else result
+                _content(span, "output", value)
+                if (kind == "TOOL" and isinstance(value, dict)
+                        and value.keys() == {"error", "message"}
+                        and isinstance(value["error"], str) and isinstance(value["message"], str)):
+                    # Registry and Agent return caught/rejected errors in this format.
+                    span.set_status(Status(StatusCode.ERROR, value["error"]))
+                    event = {"exception.type": value["error"]}
+                    if _CAPTURE:
+                        event["exception.message"] = _redact(value["message"])[:_LIMIT]
+                    span.add_event("exception", event)
+                else:
+                    span.set_status(Status(StatusCode.OK))
+                if kind == "CHAIN":
+                    span.set_attribute("harness.context.applied", bool(result))
+                return result
+        return wrapper
+    return decorator
+```
+
+然后只需要在关键的地方加上装饰器即可监控所有流转的信息了:
+```py
+    @observe("TOOL")
+    async def execute_tool(
+        self, call: ResponseFunctionToolCall
+    ) -> ToolResult:
+        self._emit(f"[Tool] {call.name}\n[Arguments] {call.arguments}")
+        if self.worker and call.name == self.name:
+            return '{"error":"PermissionError","message":"Workers cannot delegate"}'
+        return await self.model.registry.run(name=call.name, arguments=call.arguments)
+```
+
+最后,就只需要启动这个phoenix即可(记得用uvx执行或者`--dev`安装),但是这玩意的依赖包真有点多,下载时间还挺长,看了一下还会下wasm...
+
+问了问AI,这样是最快的:
+```bash
+$env:PHOENIX_ALLOWED_SANDBOX_PROVIDERS = "NONE"
+$env:PHOENIX_HOST = "127.0.0.1"
+
+uvx arize-phoenix serve
+```
+
+然后先运行harness,再打开`http://127.0.0.1:6006/`,即可看到日志输出:
+
+![图示](PixPin_2026-12-23_17-00-41.webp)
+
+- 帅是挺帅的,就是看着头痛
+
+![对话历史](PixPin_2026-12-23_17-01-44.webp)
+
+![Token统计](PixPin_2026-12-23_17-02-08.webp)
+
+![子Agent工具树](PixPin_2026-12-23_17-03-06.webp)
+
+不得不说,工具很多很多,还支持GraphQL,不过嘛,对于我们的Harness来说,显然是太复杂了,也还能接受.
+## ch11: sandbox实现
+
+## ch12: Agent评估
+
+
+
