@@ -4519,9 +4519,166 @@ uvx arize-phoenix serve
 ![子Agent工具树](PixPin_2026-12-23_17-03-06.webp)
 
 不得不说,工具很多很多,还支持GraphQL,不过嘛,对于我们的Harness来说,显然是太复杂了,也还能接受.
-## ch11: sandbox实现
+## ch11: sandbox,隔离与安全
+### 构想
+>sandbox,顾名思义,就是把Agent装载在一个隔离环境中,所有的操作都是可回滚,可撤销,可监控的.
 
-## ch12: Agent评估
+实际上,sandbox大致有以下几种做法:
+1. 创建副本: 所有的工作都在副本文件夹中执行,做坏了也不要紧,把原文件夹复制过来重新来过
+   1. 缺点是,额,对于我们的Coding Harness来说,不存在什么缺点,复制点代码也不可能占什么内存.
+2. 日志+检查点: 既可以通过git回档,也可以通过log文件回溯
+   1. 需要的内存占用很低,但收益却很大
+3. OS沙箱: 允许Agent使用操作系统的Shell,设立白名单和黑名单,拒绝任何过于危险的操作.
+   1. 尽管Linux可以明确文件和目录的访问和读写权限,但架不住Windows这边四处漏风,实在是无法做到轻松隔离.
+4. Docker运行: 所有的工作和试探都在独立容器中执行,执行完后删除容器,保留交付产物
+   1. 缺点是运行麻烦
+5. 虚拟机/云主机运行: 这安全性自然最高,但运行起来最麻烦
+
+主流的Harness都各有自己的方法,直接通过操作系统限制进程权限也是有的.
+
+话又说回来,有没有傻瓜式的开箱即用Python库呢,你别说,阿里就刚好有一个OpenSandbox库,使用Docker和Kubernetes执行脚本操作,尽管很臃肿,但也可以让我们大致看看Sandbox是什么,之后再考虑用其他的机制.
+### OpenSandbox尝鲜
+看看代码就知道了:
+```py
+async def main() -> None:
+    with TemporaryDirectory(prefix="harness-sandbox-") as directory:
+        host_file = Path(directory) / "notes.txt"
+        host_file.write_text("original content", encoding="utf-8")
+        print(f"[HOST] {host_file}: {host_file.read_text(encoding='utf-8')}", flush=True)
+
+        print("[1] Creating sandbox (first run may pull Docker images)...", flush=True)
+
+        sandbox = await Sandbox.create(
+            "python:3.12",
+            timeout=timedelta(minutes=10),
+            ready_timeout=timedelta(minutes=3),
+            resource={"cpu": "1", "memory": "512Mi"},
+            connection_config=ConnectionConfig(
+                domain="127.0.0.1:8090",
+                api_key=os.environ["OPEN_SANDBOX_API_KEY"],
+                use_server_proxy=True,
+                request_timeout=timedelta(minutes=5),
+            ),
+        )
+
+        try:
+            print(f"[2] Sandbox ID: {sandbox.id}", flush=True)
+
+            result = await sandbox.commands.run(
+                "python -c 'import platform; print(platform.system()); print(1 + 1)'"
+            )
+
+            for line in result.logs.stdout:
+                print("[SANDBOX]", line.text)
+            for line in result.logs.stderr:
+                print("[STDERR]", line.text)
+
+            print("[3] Copying file contents into sandbox (no host mount)")
+
+            await sandbox.files.write_files([
+                WriteEntry(
+                    path="/tmp/notes.txt",
+                    data=host_file.read_text(encoding="utf-8"),
+                    mode=644,
+                )
+            ])
+
+            print("[SANDBOX BEFORE]",
+                  await sandbox.files.read_file("/tmp/notes.txt"))
+
+            print("[4] Editing and renaming inside sandbox")
+
+            await sandbox.files.write_files([
+                WriteEntry(
+                    path="/tmp/notes.txt",
+                    data="edited inside sandbox",
+                    mode=644,
+                )
+            ])
+
+            result = await sandbox.commands.run(
+                "mkdir -p /tmp/organized && "
+                "mv /tmp/notes.txt /tmp/organized/notes.txt && "
+                "ls -l /tmp/organized"
+            )
+
+            for line in result.logs.stdout:
+                print("[SANDBOX]", line.text)
+            for line in result.logs.stderr:
+                print("[STDERR]", line.text)
+
+            sandbox_text = await sandbox.files.read_file(
+                "/tmp/organized/notes.txt"
+            )
+            host_text = host_file.read_text(encoding="utf-8")
+
+            print("[SANDBOX AFTER]", sandbox_text)
+            print("[HOST AFTER]", host_text)
+
+            assert sandbox_text == "edited inside sandbox"
+            assert host_text == "original content"
+
+            print("[PASS] Sandbox changes did not modify the host file.")
+
+        finally:
+            print("[5] Destroying sandbox...", flush=True)
+            await sandbox.destroy()
+
+        print("[DONE] Sandbox destroyed; temporary host file will be removed.")
+```
+上述代码中,我们先创建了一个临时文件夹和一个测试文件`notes.txt`,再用OpenSandbox创建了一个装有Python3.12的容器,之后的命令都是在容器中进行的,例如将宿主机文件复制到容器中,读取容器内部文件,修改移动容器文件,最后检查原始测试文件,确实没有任何更改.
+
+Docker执行就是这么简单,先创建一个容器,再执行所有危险操作,最后是否同步更改宿主机文件则由用户决定.
+
+但对于我们这个Harness来说,有点过头了,过于鸡肋,我们看看还有什么其他方案.
+### 他山之石
+实际用过Codex等Harness的都知道,我们是可以给Agent设置特定工作区权限的:
+
+![示意图](PixPin_2026-12-24_12-06-36.webp)
+
+那么,我们也完全可以仿照它们的做法,对Harness在该工作区的权限进行分级,权限越低,可使用的工具越少,指令也越严格,需要用户介入的地方越多.
+
+虽说这与我们先前以为的Sandbox不太一样,但实际效果却是很好的,能够避免Agent轻易执行过于危险的操作.
+
+因此,我们可以将权限也分为三种:
+1. 只读权限(Read_Only): 不允许对工作区做任何修改
+2. 风险操作批准(Ask_User): 允许基本操作,限制部分危险工具(如联网/删除工具)的使用权限,只有用户批准才可以在此工作区中激活某些危险工具
+3. 无需批准(Full_Permission): 放开所有工具的权限,但不允许超出工作区,有必要超出工作区修改时依然需要用户同意
+
+### 分级实现
+自然,听上去就非常非常麻烦,我们需要事无巨细地给所有工具加上权限,并且加上一堆条件判断防止越权,这种活儿还是交给Agent来做吧,最终的成品如下:
+
+![示意图](PixPin_2026-12-24_13-01-24.webp)
+
+效果还不错其实.
+
+## 断章: shell引入
+Shell实际上完全可以取代我们之前的所有工具,既能下载文件,又能修改和执行文件,还能切换目录,那不就等于无所不能了吗.
+
+因此,我们需要确保能对它做出相当严格的限制,否则的话那不就乱套了.
+
+不过,如果不引入OS Sandbox的话,这一点是并没有那么容易实现的,因为Shell可以随意`CD`,即便我们限制`CD`的路径范围,它可以调用其他的工具去绕过该限制,只要调用的LLM是个低手,马上就会出问题.
+
+所以,我的选择是,不引入Shell,只靠目前的工具,其实也还够用,至于脚本执行等操作,还是由用户自己做吧,这个Harness只负责编写脚本,这也是不久之前主流Harness的做法.
+
+## 断章: Agent评估
+Agent做出来了怎么评估,是一个相当热门的话题.
+
+谈用户体验,太过主观,谈数据分析,太过绝对,就算用标准的Benchmark,你又怎么能说这个Benchmark真的就适用于我们的Harness呢.
+
+另一个问题是,如果我换一个API,换一个不一样的模型,有没有可能效果就截然不同呢.
+
+上述的这些考量,到了现在也没有一个好的答案,相应的,也没有什么比较权威的Agent测试集,基本都是面向LLM本身的.
+
+不过一件事是肯定的,绝对值不好量度,相对值确实非常简单的,哪个模型好,哪个模型坏,一目了然.
+
+鉴于不存在可靠的定量方法,我们也只能靠实际的使用体验来评估Agent了,消费者的眼光可都是雪亮的.
+
+## 总结
+到了这里,我们的Harness实际上也就完成了,如果后续有什么新技术的话,我可能会随缘更新,但光是这些内容的话,也足够看清一件事:
+
+**做Agent并没有那么难**,入门难度不高,这两年招的人还那么多,自然是一件大大的坏事,稳妥起见,还是选择传统一点的后端+Agent岗位更好,轻易不要入坑.
+
 
 
 
