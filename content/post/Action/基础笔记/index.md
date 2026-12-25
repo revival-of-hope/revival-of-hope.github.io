@@ -94,7 +94,7 @@ math:
 
 ## Unix标准
 ### POSIX
-POSIX 全称为 `Portable Operating System Interface`（可移植操作系统接口），是由 IEEE 等标准化组织制定的一系列操作系统接口标准。它的核心目的，是让开发者能够使用一套统一的接口，在不同的类 Unix 操作系统上编写程序。
+POSIX 全称为 `Portable Operating System Interface`（可移植操作系统接口），是由 IEEE 等标准化组织制定的一系列操作系统接口标准。它的核心目的，是让开发者能够使用一套统一的接口，在Unix系操作系统上编写程序。
 
 POSIX涵盖以下内容:
 | 领域         | 典型接口                         | 用途                  |
@@ -155,8 +155,6 @@ echo "Hello World"
 
 ### Socket编程
 了解
-
-# 网络安全与身份验证
 
 # 杂项
 ## 部署与构建
@@ -523,7 +521,7 @@ React Native由Facebook于15年发布的多平台(除了Linux)打包框架.
 ##### Flutter
 支持全平台,但需要专门学习dart语言,实际上是一个更难用的Javascript
 
-## 压缩算法
+
 
 ## 个人实践
 ### 个人项目部署

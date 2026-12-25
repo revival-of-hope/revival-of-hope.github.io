@@ -3315,9 +3315,200 @@ class ChatRepo(BaseRepo):
 
 因此,我只能寄希望于网络文章了,反正官方文档也是依托,看了跟没看差不多.
 
-结果,真让我找到了一个非常非常优秀的系列文章,吊打之前的所有Redis相关书籍.
+结果,真让我找到了一个非常非常优秀的系列文章,吊打之前的所有Redis相关书籍,那就是极客时间的`Redis核心技术与实战`,第一次看到就爱上了.
+
+### 构想
+先想一想Redis能干嘛,最自然的用途就是缓存了,那处理起来自然很简单,Get请求对应资源如果没有缓存,则新建缓存,Post/Delete等请求对应资源如果有缓存,那么就删除缓存.
+
+对于IM来说,重点是,两个用户的进程之间能不能共享一个公共数据池呢,因为我们需要将用户A的消息原封不动传给用户B,如果从头到尾只有一个进程线性处理用户A和用户B的所有请求,那自然没问题,消息都在进程对应的内存里呢,可以随便取用.
+
+但如果用户A和用户B使用的是两个进程呢?更为常见的是,连接的是不同的服务器,就叫他服务器X和服务器Y吧,那么这种情况下,X必须通知Y,将消息传给Y,但怎么传输?毕竟我们最初的设计就没有考虑到多个实例自己通信的情况.
+
+而Redis的Pub/Sub模型就是用来解决这个问题的,两个服务器首先订阅同一个Channel,服务器X接收到用户A的消息后,会发布在该Channel上,并会主动通知服务器Y接收该消息.
+
+具体是怎样操作的呢,就让我们实际看看代码吧.
+### 缓存与限速
+首先要做的自然是与Redis建立连接,在db.py里写:
+```py
+def create_redis() -> Redis:
+    return Redis.from_url(
+        settings.REDIS_URL,
+        decode_responses=True,
+        socket_connect_timeout=1.0,
+        socket_timeout=1.0,
+    )
+```
+自然,建立连接需要我们真有一个Redis在运行,这里有一个配置上的难点,应用容器连接Redis容器时,走的是内部连接,那么对应的URL就是`redis://redis:6379/0`,第一个redis对应的是redis连接协议,第二个redis对应的是redis容器在compose里对应的服务名(内部域名).
+
+但如果是从本地主机访问Redis,那么就要改成`redis://localhost:6379/0`,意思是该Redis在本地的6379端口监听.
+
+然后就是给FastAPI应用加一个lifespan,用于启动和清理Redis连接了:
+```py
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    client = create_redis()
+    app.state.redis = client
+    try:
+        yield
+    finally:
+        await run_in_threadpool(client.close)
 
 
+app = FastAPI(
+    title="demo",
+    openapi_url="/api/openapi.json",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    lifespan=lifespan,
+)
+```
+其中,有几个点比较关键:
+1. `app.state.redis = client`: 将Redis客户端注入到app中,以后所有的请求都可以共享Redis连接
+2. 空yield: 暂停当前函数执行,将函数控制权还给FastAPI
+3. 目前我们用的是同步Redis,而lifespan是异步函数,所以需要用线程池防止连接关闭阻塞事件循环.
+
+接着是编写cache和限流器对应的类:
+```py
+class ChatCache:
+    def __init__(self, client: Redis, ttl: int) -> None:
+        self.client = client
+        self.ttl = ttl
+
+    def _key(self, chat_id: int) -> str:
+        return f"im:cache:chat:{chat_id}"
+
+    def get(self, chat_id: int) -> ChatSchema | None:
+        try:
+            raw = self.client.get(self._key(chat_id))
+            if raw is None:
+                return None
+            if not isinstance(raw, (str, bytes)):
+                return None
+            chat = ChatSchema.model_validate_json(raw)
+            return chat if chat.id == chat_id else None
+        except (RedisError, ValidationError, UnicodeError):
+            logger.warning("Chat cache read failed: chat_id=%s", chat_id)
+            return None
+
+    def set(self, chat: ChatSchema) -> None:
+        try:
+            self.client.set(self._key(chat.id), chat.model_dump_json(), ex=self.ttl)
+        except RedisError:
+            logger.warning("Chat cache write failed: chat_id=%s", chat.id)
+```
+
+我们看到,set时,我们是把整个ChatSchema对象嵌入进去了,同理,取出来时,也是取的整个Python对象出来.Redis缓存就是这么简单.
+
+限流器的原理很简单,假设我们限制用户每秒最多发送5条信息,那么就可以对信息这个资源设立一个计数器,每次用户访问时计数器加一,计数超过5时拒绝用户请求,满足一定条件时(如经过一秒),计数器自动归零.
+
+而在Redis中,这是通过具有原子性的Lua脚本实现的:
+```py
+_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 or redis.call('TTL', KEYS[1]) < 0 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return {count, redis.call('TTL', KEYS[1])}
+"""
+```
+lua脚本的INCR命令是绝对原子的,所以我们不用担心并发请求影响到Redis的计数.
+
+实际的限流器类是这样的:
+```py
+class RateLimiter:
+    def __init__(self, client: Redis) -> None:
+        self.client = client
+
+    def check(
+        self, scope: str, subject: str, limit: int, window: int,
+        *, fail_open: bool = False,
+    ) -> None:
+        key = f"im:rate:{scope}:{subject}"
+        try:
+            result = self.client.eval(_SCRIPT, 1, key, window)
+        except RedisError as exc:
+            logger.warning("Rate limiter unavailable: scope=%s", scope)
+            if fail_open:
+                return
+            raise RateLimiterUnavailable() from exc
+        if not isinstance(result, (list, tuple)) or len(result) != 2:
+            raise RateLimiterUnavailable()
+        count, ttl = result
+        if int(count) > limit:
+            raise RateLimitExceeded(max(1, int(ttl)))
+```
+eval方法将Lua脚本发送给Redis服务器来执行,返回对应的键值对,之后检查count,如果它超过了设定的limit,就抛出限流异常.
+
+之后在deps里加上两个依赖:
+```py
+def get_redis(request: Request) -> Redis:
+    return request.app.state.redis
+
+
+RedisDep = Annotated[Redis, Depends(get_redis)]
+
+
+def get_rate_limiter(client: RedisDep) -> RateLimiter:
+    return RateLimiter(client)
+
+
+RateLimiterDep = Annotated[RateLimiter, Depends(get_rate_limiter)]
+
+
+def get_chat_service(session: SessionDep, client: RedisDep) -> ChatService:
+    return ChatService(
+        UOW(session),
+        cache=ChatCache(client, settings.CHAT_CACHE_TTL),
+    )
+```
+#### 应用
+一般来说,限流只需要给Post请求加上即可,毕竟Get请求再怎么多,都有Redis缓存来兜底,我们先看看登录请求中是怎么处理限流的:
+```py
+@router.post("/access-token")
+def sign_token(
+    service: UserServiceDep, form: OAuthDep, request: Request,
+    limiter: RateLimiterDep,
+) -> TokenSchema:
+    ip = request.client.host if request.client else "unknown"
+    limiter.check("login", ip, settings.LOGIN_RATE_LIMIT, settings.LOGIN_RATE_WINDOW)
+    oauthschema = OAuthSchema(
+        email=form.username,
+        password=form.password,
+    )
+    id = service.verify_user(oauthschema)
+
+    token = TokenSchema(
+        access_token=create_token(
+            id,
+            expires_delta=timedelta(
+                minutes=settings.TOKEN_EXPIRE_MINUTES,
+            ),
+        )
+    )
+    return token
+```
+
+Request对象是FastAPI的一个特殊参数,可以获取当前HTTP请求的完整上下文信息,我们这里是用来获取了IP信息,从而对特定IP的登录请求进行限流.
+
+一个问题需要我们考量,缓存是在router层处理,还是在service层处理,其实也不用多想,肯定是在Service层嘛.
+
+出于演示的目的,我们只对`get_chat`做缓存,连删除缓存也没做,若对对话列表排序,就需要再每个对话有变动时更新缓存,若对消息列表缓存,同理也需要把握offset的度,处理起来是很麻烦的:
+```py
+    def get_chat(self, user_id: int, chat_id: int) -> ChatSchema:
+        with self.uow as uow:
+            chat = self._check_chat_member(uow, user_id, chat_id)
+            if self.cache is not None:
+                cached = self.cache.get(chat_id)
+                if cached is not None:
+                    return cached
+            result = self._get_chat_schema(uow, chat)
+        if self.cache is not None:
+            self.cache.set(result)
+        return result
+```
+### Pub/Sub实现
+
+## ch6: Websocket
 
 
 

@@ -122,9 +122,136 @@ replicaof 172.16.19.3 6379
 
 我们再回顾下这个流程。首先，哨兵会按照在线状态、网络状态，筛选过滤掉一部分不符合要求的从库，然后，依次按照优先级、复制进度、ID 号大小再对剩余的从库进行打分，只要有得分最高的从库出现，就把它选为新主库。
 ### ch8: 哨兵集群
+哨兵集群配置时,只需要设置主库的IP和端口即可,哨兵实例是不知道彼此的地址的.
+
+而它们之所以能相互发现,就要归功于Redis的Pub/Sub机制了,哨兵只要和主库建立起了连接，就可以在主库上发布消息了，比如说发布它自己的连接信息（IP 和端口）。同时，它也可以从主库上订阅消息，获得其他哨兵发布的连接信息。当多个哨兵实例都在主库上做了发布和订阅操作后，它们之间就能知道彼此的 IP 地址和端口。
+
+在主从集群中，主库上有一个名为“`__sentinel__:hello`”的频道，不同哨兵就是通过它来相互发现，实现互相通信的。
+
+我来举个例子，具体说明一下。哨兵 1 把自己的 IP（172.16.19.3）和端口（26579）发布到“`__sentinel__:hello`”频道上，哨兵 2 和 3 订阅了该频道。那么此时，哨兵 2 和 3 就可以从这个频道直接获取哨兵 1 的 IP 地址和端口号。
+
+然后，哨兵 2、3 可以和哨兵 1 建立网络连接。通过这个方式，哨兵 2 和 3 也可以建立网络连接，这样一来，哨兵集群就形成了。它们相互间可以通过网络连接进行通信，比如说对主库有没有下线这件事儿进行判断和协商。
+### ch9: 切片集群
+在只使用单个实例的时候，数据存在哪儿，客户端访问哪儿，都是非常明确的，但是，切片集群不可避免地涉及到多个实例的分布式管理问题。要想把切片集群用起来，我们就需要解决两大问题：
+
+* 数据切片后，在多个实例之间如何分布？
+* 客户端怎么确定想要访问的数据在哪个实例上？
+
+Redis Cluster恰好适用于这个情况,它使用哈希slot来处理数据和实例之间的映射关系:
+
+![操作方法](PixPin_2026-12-25_08-57-35.webp)
+
+在定位键值对数据时，它所处的哈希槽是可以通过计算得到的，这个计算可以在客户端发送请求时来执行。但是，要进一步定位到实例，还需要知道哈希槽分布在哪个实例上。
+
+一般来说，客户端和集群实例建立连接后，实例就会把哈希槽的分配信息发给客户端。但是，在集群刚刚创建的时候，每个实例只知道自己被分配了哪些哈希槽，是不知道其他实例拥有的哈希槽信息的。
+
+那么，客户端为什么可以在访问任何一个实例时，都能获得所有的哈希槽信息呢？这是因为，Redis 实例会把自己的哈希槽信息发给和它相连接的其它实例，来完成哈希槽分配信息的扩散。当实例之间相互连接后，每个实例就有所有哈希槽的映射关系了。
+
+客户端收到哈希槽信息后，会把哈希槽信息缓存在本地。当客户端请求键值对时，会先计算键所对应的哈希槽，然后就可以给相应的实例发送请求了。
+
+但是只要实例有新增或者删除,或者为了负载均衡,哈希槽总是会不断变化的,Redis Cluster依靠重定向机制来解决这个问题.
+
+如果客户端发送请求给原来哈希槽对应的实例,那么就会收到哈希槽对应的新实例地址,客户端随之更新本地的哈希槽信息
+### ch11: 不用String
 
 ## WebSocket
 ### ch2: WebSocket API
+本章将详细介绍 WebSocket 应用程序编程接口 (API) 的使用方法。WebSocket 是一个事件驱动的全双工异步通信通道，适用于您的 Web 应用程序。它能够提供实时更新，而过去您需要使用长轮询或其他技巧才能实现这一点。其主要优势在于减少了客户端和（更重要的是）服务器端的资源消耗。
+
+虽然 WebSocket 使用 HTTP 作为初始传输机制，但在客户端收到响应后，通信并不会结束。使用 WebSocket API，您可以摆脱典型的 HTTP 请求/响应周期的限制。这也意味着，只要连接保持打开，客户端和服务器就可以自由地异步发送消息，而无需轮询任何新内容。
+
+WebSocket Client在代码里的创建方式很简单:
+```js
+var ws = new WebSocket("ws://localhost:8181");
+```
+这个client不断监听该端口,会触发四种事件:
+1. open
+   1. 当端口对应的WebSocket服务器响应连接请求并完成握手后，open事件会触发,表示连接成功建立了
+2. message
+   1. 服务器传来消息时,客户端将会调用对应的消息处理程序
+3. error
+   1. 如果连接或者服务器发生故障,错误处理程序将会激活
+4. close
+   1. websocket连接关闭,客户但清理对应资源
+
+#### WebSocket方法
+WebSocket 的创建者将其方法保持得相当简单——只有两个：`send()` 和 `close()`。
+
+连接建立后,客户端可以向服务器发送和接收消息,支持string和二进制值,写成代码是这样的:
+```js
+ws.send(JSON.stringify(stock_request));
+```
+
+鉴于WebSocket是事件驱动的,所以我们需要等到open事件触发后才能开始发送消息.
+
+close方法则用于关闭连接.
+
+示例代码如下:
+```javascript
+var WebSocketServer = require('ws').Server,
+    wss = new WebSocketServer({port: 8181});
+
+var stocks = {
+    "AAPL": 95.0,
+    "MSFT": 50.0,
+    "AMZN": 300.0,
+    "GOOG": 550.0,
+    "YHOO": 35.0
+}
+
+function randomInterval(min, max) {
+    return Math.floor(Math.random()*(max-min+1)+min);
+}
+
+var stockUpdater;
+var randomStockUpdater = function() {
+    for (var symbol in stocks) {
+        if(stocks.hasOwnProperty(symbol)) {
+            var randomizedChange = randomInterval(-150, 150);
+            var floatChange = randomizedChange / 100;
+            stocks[symbol] += floatChange;
+        }
+    }
+    var randomMSTime = randomInterval(500, 2500);
+    stockUpdater = setTimeout(function() {
+        randomStockUpdater();
+    }, randomMSTime)
+}
+randomStockUpdater();
+
+wss.on('connection', function(ws) {
+    var clientStockUpdater;
+    var sendStockUpdates = function(ws) {
+        if(ws.readyState == 1) {
+            var stocksObj = {};
+            for(var i=0; i<clientStocks.length; i++) {
+                symbol = clientStocks[i];
+                stocksObj[symbol] = stocks[symbol];
+            }
+            ws.send(JSON.stringify(stocksObj));
+        }
+    }
+    clientStockUpdater = setInterval(function() {
+        sendStockUpdates(ws);
+    }, 1000);
+
+    var clientStocks = [];
+    ws.on('message', function(message) {
+        var stock_request = JSON.parse(message);
+        clientStocks = stock_request['stocks'];
+        sendStockUpdates(ws);
+    });
+
+    ws.on('close', function() {
+        if(typeof clientStockUpdater !== 'undefined') {
+            clearInterval(clientStockUpdater);
+        }
+    });
+});
+```
+### ch3: 双向聊天
+
+## Introducing GitHub
 
 ## 深入剖析Kubernetes
 
