@@ -1810,6 +1810,12 @@ Dynamo为了提供仓库的永远可写性,因此允许随时写入,只在读取
 
 
 
+### 随便看看(12/27)
+有几篇值得一看的文章:
+1. [蚂蚁](https://juejin.cn/post/7158792913298653191)
+2. [汇总](https://www.nowcoder.com/discuss/506612830490132480?sourceSSR=dynamic&utm_source=chatgpt.com)
+
+
 
 # 思考
 
