@@ -3301,7 +3301,7 @@ class ChatRepo(BaseRepo):
 
 一直到api层,我都挑不出有什么太大的毛病,只好承认它活儿干的确实不错,借过一下,就这样吧,让我们把心智负担转移到后面的redis和websocket上.
 
-## ch5: redis接入
+## ch5: Redis缓存接入
 ### Redis学习的问题
 非常好奇其他人是怎么学习Redis的,总不能全都是源码大神吧,我到现在都没能找到一本能够深入浅出讲一讲Redis的书,全都是API调用.
 
@@ -3506,9 +3506,72 @@ Request对象是FastAPI的一个特殊参数,可以获取当前HTTP请求的完�
             self.cache.set(result)
         return result
 ```
-### Pub/Sub实现
+
 
 ## ch6: Websocket
+### 构想
+之所以IM都用WebSocket,那肯定是因为没有什么更好的方案了,既能双向连接,又不用开多条连接浪费资源,比起轮询要好上太多了.
+
+### WebSocket实现
+看一下我们的WebSocket连接设置:
+```py
+@dataclass(eq=False)
+class Connection:
+    websocket: WebSocket
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
+class ConnectionManager:
+    def __init__(self) -> None:
+        self.connections: dict[int, Connection] = {}
+
+    async def connect(self, user_id: int, websocket: WebSocket) -> Connection:
+        previous = self.connections.get(user_id)
+        connection = Connection(websocket)
+        self.connections[user_id] = connection
+        if previous is not None:
+            await self.close(user_id, previous, code=1000)
+        return connection
+
+    def disconnect(self, user_id: int, connection: Connection) -> None:
+        if self.connections.get(user_id) is connection:
+            self.connections.pop(user_id, None)
+
+    async def close(self, user_id: int, connection: Connection, code: int) -> None:
+        self.disconnect(user_id, connection)
+        async with connection.lock:
+            try:
+                await asyncio.wait_for(connection.websocket.close(code=code), timeout=1)
+            except TimeoutError, WebSocketDisconnect, OSError, RuntimeError:
+                pass
+
+    async def send(self, user_id: int, connection: Connection, data: dict) -> bool:
+        try:
+            async with asyncio.timeout(2):
+                async with connection.lock:
+                    if self.connections.get(user_id) is not connection:
+                        return False
+                    await connection.websocket.send_json(data)
+            return True
+        except TimeoutError, WebSocketDisconnect, OSError, RuntimeError:
+            logger.warning("WebSocket send failed: user_id=%s", user_id)
+            await self.close(user_id, connection, code=1011)
+            return False
+
+    async def broadcast(self, user_ids: list[int], data: dict) -> None:
+        targets = [
+            (user_id, self.connections[user_id])
+            for user_id in set(user_ids)
+            if user_id in self.connections
+        ]
+        await asyncio.gather(*(self.send(uid, conn, data) for uid, conn in targets))
+```
+每个用户ID只能有一个连接,每次用户登录时启用connect函数,若已有连接则原连接失效,disconnect用于在字典中删除该连接,但连接还尚未中断.
+
+close用于真正关闭连接,首先尝试获取锁,若连接还在发送,则会一直等到发送结束才关闭连接.
+
+send方法用于单次发送dict类型的数据,broadcast用于批量推送给目标用户组.
+
+之后,
+## ch7: Redis Pub/Sub接入
 
