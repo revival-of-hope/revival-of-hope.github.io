@@ -606,7 +606,6 @@ agent = create_agent(
 
 
 
-## [CrewAI](https://docs.crewai.com/)
 
 
 # Agent tools
