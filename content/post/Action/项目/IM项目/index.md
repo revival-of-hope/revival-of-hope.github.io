@@ -3572,6 +3572,92 @@ close用于真正关闭连接,首先尝试获取锁,若连接还在发送,则会
 
 send方法用于单次发送dict类型的数据,broadcast用于批量推送给目标用户组.
 
-之后,
-## ch7: Redis Pub/Sub接入
+### ws路由
+首先,chats路由需要做一些轻微的修改,用户在发送消息后,需要将消息通过websocket广播出去,在我们的一对一模型之下,只用发送给一个人即可:
+```py
+@router.post("/{chat_id}/messages", status_code=201)
+async def send_message(
+    id: CurrentUserID,
+    service: ChatServiceDep,
+    chat_id: Annotated[int, Path(gt=0)],
+    message_in: MessageCreateSchema,
+    limiter: RateLimiterDep,
+    request: Request,
+) -> MessageSchema:
+    def persist() -> tuple[MessageSchema, list[int]]:
+        limiter.check(
+            "message", str(id), settings.MESSAGE_RATE_LIMIT,
+            settings.MESSAGE_RATE_WINDOW, fail_open=True,
+        )
+        return service.send_message(id, chat_id, message_in.content)
+
+    result, member_ids = await run_in_threadpool(persist)
+    manager: ConnectionManager = request.app.state.connections
+    await manager.broadcast(member_ids, {
+        "type": "message.created",
+        "message": result.model_dump(mode="json"),
+    })
+    return result
+```
+
+在将消息存入数据库后,我们额外通过websocket广播给对方.接下来就看看对方是如何解包这个json的:
+```py
+@router.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    await websocket.accept()
+    # First frame is the raw access token. Avoid putting JWTs in URL logs.
+    try:
+        async with asyncio.timeout(5):
+            frame = await websocket.receive()
+            if frame["type"] == "websocket.disconnect":
+                return
+            token = frame.get("text")
+            if not token or len(token) > 4096:
+                raise HTTPException(status_code=401, detail="Missing token")
+            user_id, expires_at = await run_in_threadpool(get_websocket_user, token)
+            if expires_at <= time.time():
+                raise HTTPException(status_code=401, detail="Invalid or expired token")
+    except (HTTPException, TimeoutError):
+        await websocket.close(code=1008)
+        return
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        logger.exception("WebSocket authentication failed")
+        await websocket.close(code=1011)
+        return
+
+    manager: ConnectionManager = websocket.app.state.connections
+    connection = await manager.connect(user_id, websocket)
+    try:
+        remaining = expires_at - time.time()
+        if remaining <= 0:
+            raise TimeoutError
+        async with asyncio.timeout(remaining):
+            if not await manager.send(user_id, connection, {"type": "ready"}):
+                return
+            while True:
+                frame = await websocket.receive()
+                if frame["type"] == "websocket.disconnect":
+                    break
+                # This endpoint is receive-only after authentication.
+                await manager.close(user_id, connection, code=1008)
+                break
+    except TimeoutError:
+        await manager.close(user_id, connection, code=1008)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.disconnect(user_id, connection)
+```
+
+首先是获取websocket帧,然后核销user用户身份,并检出jwt时间,出于简化,我们将ws的生命周期和jwt绑定到一起,这样当用户session过期时,ws自然也就失效了.
+
+如果ws尚未过期,那么就将该连接注册到字典里,并通知客户端连接已经注册好.
+
+接着就是不断监听有无新消息,并在到期时清理连接.
+### 总结
+可以看到,Websocket的API比较繁琐,原理还是很简单的,只要把什么时候建立连接,什么时候发送消息考虑清楚了,就没什么问题.
+## 声明
+写到这里,发现后面写下去也没什么意思了,IM本身就不是非常有乾坤的玩具项目,还是整点花活,更有新意,也更有挑战性一点.
 
