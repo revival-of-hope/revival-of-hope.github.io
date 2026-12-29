@@ -68,12 +68,6 @@ jobs:
       - name: Configure Git
         run: |
           git config core.quotepath false
-      - name: Install media tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-      - name: Prepare music library
-        run: python3 scripts/prepare-media.py
       - name: Cache restore
         id: cache-restore
         uses: actions/cache/restore@v4
@@ -81,9 +75,17 @@ jobs:
           path: ${{ runner.temp }}/hugo_cache
           key: hugo-${{ github.run_id }}
           restore-keys: hugo-
+      - name: Read feature flags
+        id: features
+        run: python3 scripts/site.py features --cacheDir "${{ runner.temp }}/hugo_cache" >> "$GITHUB_OUTPUT"
+      - name: Install media tools
+        if: steps.features.outputs.music == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Build the site
         run: |
-          hugo \
+          python3 scripts/site.py build \
             --gc \
             --minify \
             --baseURL "${{ steps.pages.outputs.base_url }}/" \

@@ -1,4 +1,5 @@
 {{- $items := slice -}}
+{{- if site.Params.media.gallery -}}
 {{- range resources.Match "gallery-source/**" -}}
     {{- if and (eq .ResourceType "image") (in (slice "image/jpeg" "image/png" "image/webp" "image/gif") .MediaType.Type) -}}
         {{- $filename := path.BaseName .Name -}}
@@ -11,5 +12,6 @@
         {{- $thumb := .Resize "640x webp q82" -}}
         {{- $items = $items | append (dict "title" $title "src" .RelPermalink "thumb" $thumb.RelPermalink "width" .Width "height" .Height "source" $source) -}}
     {{- end -}}
+{{- end -}}
 {{- end -}}
 {{- return $items -}}

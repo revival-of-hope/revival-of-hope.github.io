@@ -1,21 +1,34 @@
 <script defer src="https://cn.vercount.one/js"></script>
+{{ $musicEnabled := site.Params.media.music | default false }}
+{{ $galleryEnabled := site.Params.media.gallery | default false }}
+<script id="site-features" type="application/json">{{ dict "music" $musicEnabled "gallery" $galleryEnabled | jsonify | safeJS }}</script>
+{{ if $musicEnabled }}
 {{/* The audio element lives outside the replaceable Stack page container. */}}
 <audio id="site-audio" preload="none"></audio>
 <div class="mobile-music" id="mobile-music">
     <details><summary><span data-mobile-title>音乐</span><span>播放器</span></summary>
     {{ partial "media/player.html" (dict "ID" "mobile") }}
-    <a class="mobile-gallery-link" href="{{ with site.GetPage "/page/gallery" }}{{ .RelPermalink }}{{ end }}">打开图库</a>
+    {{ if $galleryEnabled }}<a class="mobile-gallery-link" href="{{ with site.GetPage "/page/gallery" }}{{ .RelPermalink }}{{ end }}">打开图库</a>{{ end }}
     </details>
 </div>
 {{ $tracks := slice }}
 {{ with hugo.Data.generated.music }}
     {{ range .tracks }}
-        {{ $track := merge . (dict "src" (.src | relURL)) }}
-        {{ with .cover }}{{ $track = merge $track (dict "cover" (. | relURL)) }}{{ end }}
-        {{ $tracks = $tracks | append $track }}
+        {{ $entry := . }}
+        {{ with resources.Get (printf "music-source/%s" .id) }}
+            {{ $audio := resources.Copy (printf "musics/%s" $entry.id) . }}
+            {{ $track := merge $entry (dict "src" $audio.RelPermalink "cover" "") }}
+            {{ with $entry.cover }}
+                {{ with resources.Get . }}{{ $track = merge $track (dict "cover" .RelPermalink) }}{{ end }}
+            {{ end }}
+            {{ $tracks = $tracks | append $track }}
+        {{ end }}
     {{ end }}
 {{ end }}
 <script id="music-library" type="application/json">{{ $tracks | jsonify | safeJS }}</script>
+{{ else if $galleryEnabled }}
+<a class="mobile-gallery-shortcut" href="{{ with site.GetPage "/page/gallery" }}{{ .RelPermalink }}{{ end }}">图库</a>
+{{ end }}
 <dialog id="media-lightbox" class="media-lightbox" aria-label="图片查看器">
     <div class="lightbox-toolbar"><span data-lightbox-position></span><button type="button" data-lightbox-close aria-label="关闭大图">关闭 ✕</button></div>
     <div class="lightbox-stage"><button type="button" data-lightbox-prev aria-label="上一张">‹</button><img alt=""><button type="button" data-lightbox-next aria-label="下一张">›</button></div>

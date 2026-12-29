@@ -1,0 +1,6 @@
+{{ range slice "music" "gallery" }}
+    {{ if index site.Params.media . }}
+        {{ $style := resources.Get (printf "scss/%s.scss" .) | toCSS (dict "transpiler" "dartsass") | minify | fingerprint }}
+        <link rel="stylesheet" href="{{ $style.RelPermalink }}">
+    {{ end }}
+{{ end }}

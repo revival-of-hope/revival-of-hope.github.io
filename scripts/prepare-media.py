@@ -41,7 +41,7 @@ def prepare(root: Path) -> list[dict]:
                    key=lambda p: p.relative_to(music_dir).as_posix().casefold())
     if files and not shutil.which("ffprobe"):
         print("ffprobe not found: filenames will be used; install FFmpeg for tags and covers.")
-    covers_dir = root / "static/generated/music-covers"
+    covers_dir = root / "assets/generated/music-covers"
     covers_dir.mkdir(parents=True, exist_ok=True)
     used_covers = set()
     tracks = []

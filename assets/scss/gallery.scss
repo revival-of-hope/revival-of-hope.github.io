@@ -1,0 +1,30 @@
+.gallery-preview { background: var(--card-background); color: var(--card-text-color-main); border-radius: var(--card-border-radius, 10px); box-shadow: var(--shadow-l1); }
+.gallery-preview:focus-visible, .collection-item a:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 4px; }
+.gallery-widget-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gallery-widget-heading > a { font-size: 1.25rem; color: var(--card-text-color-secondary); }
+.gallery-preview { display: block; overflow: hidden; }
+.gallery-preview > img { display: block; width: 100%; height: 170px; object-fit: cover; }
+.gallery-preview > div { padding: 13px 16px; display: flex; flex-direction: column; gap: 6px; }
+.gallery-preview strong { font-size: 1.4rem; font-weight: 500; }
+.gallery-preview span { font-size: 1.2rem; color: var(--card-text-color-secondary); }
+.gallery-placeholder { min-height: 110px; justify-content: center; }
+.article-page .gallery-preview > img { height: 120px; }
+.gallery-header { padding: 5px 0 28px; color: var(--card-text-color-main); }
+.gallery-header h1 { font-size: 3rem; margin: 0 0 12px; }
+.gallery-header p { font-size: 1.6rem; color: var(--card-text-color-secondary); }
+.gallery-header > span { font-size: 1.3rem; color: var(--card-text-color-secondary); }
+.collection-grid { columns: 2; column-gap: 20px; }
+.collection-item { margin: 0 0 20px; break-inside: avoid; background: var(--card-background); border-radius: var(--card-border-radius, 10px); box-shadow: var(--shadow-l1); overflow: hidden; }
+.collection-item > a { display: block; cursor: zoom-in; }
+.collection-item img { display: block; width: 100%; height: auto; }
+.collection-item figcaption { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 1.4rem; color: var(--card-text-color-main); line-height: 1.5; }
+.collection-item figcaption a { font-size: 1.2rem; color: var(--card-text-color-secondary); align-self: flex-start; }
+.collection-empty { font-size: 1.6rem; }
+.mobile-gallery-shortcut { display: none; }
+@media (max-width: 1023px) {
+    body:has(.mobile-gallery-shortcut) { padding-bottom: 70px; }
+    .mobile-gallery-shortcut { display: block; position: fixed; bottom: 12px; right: 12px; z-index: 90; padding: 16px 24px; border-radius: 10px; background: var(--card-background); color: var(--card-text-color-main); box-shadow: var(--shadow-l2); font-size: 1.4rem; }
+}
+@media (max-width: 600px) {
+    .collection-grid { columns: 1; }
+}

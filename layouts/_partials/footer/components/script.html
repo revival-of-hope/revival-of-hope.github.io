@@ -1,0 +1,11 @@
+{{- $opts := dict
+    "minify" hugo.IsProduction
+    "defines" (dict "__MUSIC_ENABLED__" (printf "%t" (site.Params.media.music | default false)))
+    "params" (dict "codeblock" (dict "copy" (i18n "article.codeblock.copy") "copied" (i18n "article.codeblock.copied")))
+-}}
+{{- $script := resources.Get "ts/main.ts" | js.Build $opts | fingerprint -}}
+<script src="{{ $script.RelPermalink }}" defer></script>
+{{- with resources.Get "ts/custom.ts" -}}
+    {{- $customScript := . | js.Build $opts | fingerprint -}}
+    <script src="{{ $customScript.RelPermalink }}" defer></script>
+{{- end -}}

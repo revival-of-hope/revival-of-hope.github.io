@@ -1,0 +1,4 @@
+# `hugo server` uses the development environment by default.
+[media]
+    music = true
+    gallery = true

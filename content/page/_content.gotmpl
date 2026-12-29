@@ -1,0 +1,12 @@
+{{/* Disabled gallery pages are absent from the build, including sitemap and RSS. */}}
+{{ if .Site.Params.media.gallery }}
+    {{ .AddPage (dict
+        "path" "gallery"
+        "kind" "page"
+        "title" "图库"
+        "slug" "gallery"
+        "layout" "gallery"
+        "params" (dict "comments" false)
+        "content" (dict "mediaType" "text/markdown" "value" "收藏一些喜欢的画面。")
+    ) }}
+{{ end }}

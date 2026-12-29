@@ -9,7 +9,26 @@ python scripts/site.py serve
 python scripts/site.py build --minify
 ```
 
-预览命令会监测 `musics/` 的新增、删除和替换，自动更新歌单。直接运行 `hugo` 前需要先执行 `python scripts/prepare-media.py`。GitHub Actions 已自动执行该步骤。
+音乐启用时，预览命令会监测 `musics/` 的新增、删除和替换，自动更新歌单。直接运行 `hugo` 且启用音乐时，需要先执行 `python scripts/prepare-media.py`；关闭音乐则不用。GitHub Actions 已接入配置开关，提交并推送后自动完成构建和部署。
+
+## 功能开关
+
+`config/_default/params.toml` 控制正式发布，默认都关闭：
+
+```toml
+[media]
+    music = false
+    gallery = false
+```
+
+需要启用哪一个，就把对应的值改为 `true`，二者独立。
+
+`config/development/params.toml` 控制本地开发，默认都为 `true`。`hugo server` 和 `python scripts/site.py serve` 默认使用 development；`hugo` 和 `python scripts/site.py build` 默认使用 production。可用 `--environment production` 在本地预览正式配置。
+
+- 音乐关闭：不扫描音频、不提取封面、不输出播放器、歌单及音乐样式和运行代码，也不发布音乐文件与封面。
+- 图库关闭：不生成图库页面、入口、图库样式和缩略图，也不发布图库原图；文章里原有的图片仍正常展示。
+- 构建脚本会清理过期输出，避免先启用、后关闭时，旧资源残留在发布目录。
+- 开关控制网站构建与发布，不会删除本地 `musics/`、`images/` 的源文件。
 
 ## 音乐
 
@@ -20,7 +39,7 @@ python scripts/site.py build --minify
 - 按相对路径排序；音频按需加载，首次播放需要点击。
 - 音频元素保留在页面外壳里，站内文章、搜索、归档、图库及前进后退不重新创建音频。刷新、离站或加载失败后回退普通导航会中断播放。
 - 保存歌曲、进度、音量与循环模式；刷新后不会擅自自动播放。
-- `data/generated/` 和 `static/generated/` 是自动生成目录，不要手工放文件；本地与 CI 每次构建重新生成。
+- `data/generated/` 和 `assets/generated/` 是自动生成目录，不要手工放文件；启用音乐时由构建脚本自动生成。
 
 ## 图库
 

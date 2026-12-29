@@ -1,5 +1,6 @@
 type Track = { id: string; src: string; title: string; artist: string; album: string; cover: string; duration: number };
 type SavedMusic = { id?: string; time?: number; volume?: number; mode?: number };
+declare const __MUSIC_ENABLED__: boolean;
 const $ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) => root.querySelector<T>(selector);
 const $$ = <T extends Element = HTMLElement>(selector: string, root: ParentNode = document) => Array.from(root.querySelectorAll<T>(selector));
 const readSaved = (): SavedMusic => { try { return JSON.parse(localStorage.getItem('blog-music') || '{}') || {}; } catch { return {}; } };
@@ -312,7 +313,7 @@ class SiteNavigation {
     request?: AbortController;
     current = new URL(location.href);
     generation = 0;
-    constructor(private player: MusicPlayer, private lightbox: Lightbox) {
+    constructor(private player: MusicPlayer | null, private lightbox: Lightbox) {
         history.scrollRestoration = 'manual';
         history.replaceState({ ...history.state, blogScroll: [scrollX, scrollY] }, '');
         let scrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -390,7 +391,7 @@ class SiteNavigation {
             if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) throw Error('Page unavailable');
             const page = new DOMParser().parseFromString(await response.text(), 'text/html');
             const nextMain = $('.main-container > main', page); const oldMain = $('.main-container > main');
-            if (!nextMain || !oldMain || !$('#site-audio', page) || new URL(response.url).origin !== location.origin) throw Error('Unsupported page');
+            if (!nextMain || !oldMain || !$('#site-features', page) || $('#site-features', page)?.textContent !== $('#site-features')?.textContent || new URL(response.url).origin !== location.origin) throw Error('Unsupported page');
             if (generation !== this.generation) return;
             const actualURL = new URL(response.url); actualURL.hash = url.hash;
             pageCleanup(); this.lightbox.dialog.close();
@@ -416,7 +417,7 @@ class SiteNavigation {
                 const incoming = $$<HTMLAnchorElement>('.left-sidebar #main-menu a', page).find(b => b.getAttribute('href') === a.getAttribute('href'));
                 a.closest('li')?.classList.toggle('current', !!incoming?.closest('li')?.classList.contains('current'));
             });
-            this.player.mount();
+            this.player?.mount();
             // Preserve trusted author-supplied inline scripts and page-only external scripts.
             // Theme integrations are initialized explicitly with cleanup, not by replaying load events.
             for (const old of $$<HTMLScriptElement>('.main script')) {
@@ -444,7 +445,8 @@ class SiteNavigation {
 }
 
 export function startSite() {
-    const player = new MusicPlayer(); const lightbox = new Lightbox();
+    const player = __MUSIC_ENABLED__ ? new MusicPlayer() : null;
+    const lightbox = new Lightbox();
     new SiteNavigation(player, lightbox);
     void initPage();
     window.addEventListener('onColorSchemeChange', () => {

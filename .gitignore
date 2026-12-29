@@ -9,6 +9,7 @@ images/待用/
 .cache/
 data/generated/
 static/generated/
+assets/generated/
 __pycache__/
 *.zip
 *.ps1

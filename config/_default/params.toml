@@ -84,3 +84,8 @@ enableGitInfo = true
         loading          = "lazy"
     # See all the available configurations at https://github.com/CaiJimmy/hugo-theme-stack/blob/master/config/_default/params.toml
 
+[media]
+    # Production defaults. Local development overrides these in config/development/params.toml.
+    music = false
+    gallery = false
+

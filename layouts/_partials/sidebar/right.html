@@ -1,0 +1,21 @@
+{{- $scope := default "homepage" .Scope -}}
+{{- $context := .Context -}}
+{{- $widgets := slice -}}
+{{- range index $context.Site.Params.widgets $scope -}}
+    {{- $enabled := true -}}
+    {{- if eq .type "music" -}}{{- $enabled = $context.Site.Params.media.music -}}{{- end -}}
+    {{- if eq .type "gallery" -}}{{- $enabled = $context.Site.Params.media.gallery -}}{{- end -}}
+    {{- if eq .type "toc" -}}{{- $enabled = $context.Scratch.Get "TOCEnabled" -}}{{- end -}}
+    {{- if $enabled -}}{{- $widgets = $widgets | append . -}}{{- end -}}
+{{- end -}}
+{{- with $widgets -}}
+<aside class="sidebar right-sidebar sticky">
+    {{- range . -}}
+        {{- if templates.Exists (printf "_partials/widget/%s.html" .type) -}}
+            {{- partial (printf "widget/%s" .type) (dict "Context" $context "Params" (default dict .params)) -}}
+        {{- else -}}
+            {{- warnf "Widget %s not found" .type -}}
+        {{- end -}}
+    {{- end -}}
+</aside>
+{{- end -}}

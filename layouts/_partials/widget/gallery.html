@@ -1,3 +1,4 @@
+{{- if site.Params.media.gallery -}}
 {{- $items := partialCached "media/gallery-data.html" . "gallery" -}}
 {{- with site.GetPage "/page/gallery" -}}
 <section class="widget gallery-widget">
@@ -12,4 +13,5 @@
         {{ end }}
     </a>
 </section>
+{{- end -}}
 {{- end -}}

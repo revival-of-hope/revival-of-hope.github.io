@@ -1,4 +1,6 @@
+{{ if site.Params.media.music }}
 <section class="widget music-widget" aria-label="音乐播放器">
     <h2 class="widget-title section-title">音乐</h2>
     {{ partial "media/player.html" (dict "ID" "sidebar") }}
 </section>
+{{ end }}
