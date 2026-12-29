@@ -1,0 +1,3 @@
+# Full-content RSS is about 16 MB. Keep its XML intact instead of spending
+# minutes re-minifying escaped article content; HTML/CSS/JS still get minified.
+disableXML = true

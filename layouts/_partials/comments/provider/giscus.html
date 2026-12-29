@@ -1,0 +1,8 @@
+{{ with site.Params.comments.giscus }}
+<section class="giscus" data-page-giscus
+    data-repo="{{ .repo }}" data-repo-id="{{ .repoID }}" data-category="{{ .category }}"
+    data-category-id="{{ .categoryID }}" data-mapping="{{ .mapping }}" data-strict="{{ .strict }}"
+    data-reactions-enabled="{{ .reactionsEnabled }}" data-emit-metadata="{{ .emitMetadata }}"
+    data-input-position="{{ .inputPosition }}" data-lang="{{ .lang }}"
+    data-light-theme="{{ .lightTheme }}" data-dark-theme="{{ .darkTheme }}" aria-label="评论"></section>
+{{ end }}

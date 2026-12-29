@@ -4,7 +4,12 @@ resources
 .DS_Store
 assets/jsconfig.json
 
-images/
+# Local candidates are never published.
+images/待用/
+.cache/
+data/generated/
+static/generated/
+__pycache__/
 *.zip
 *.ps1
 1.py

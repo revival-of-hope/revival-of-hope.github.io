@@ -1,0 +1,15 @@
+{{- $items := slice -}}
+{{- range resources.Match "gallery-source/**" -}}
+    {{- if and (eq .ResourceType "image") (in (slice "image/jpeg" "image/png" "image/webp" "image/gif") .MediaType.Type) -}}
+        {{- $filename := path.BaseName .Name -}}
+        {{- $id := replaceRE `^(\d+)_p\d+.*$` "$1" $filename -}}
+        {{- $title := replaceRE `^\d+_p\d+[-_]?` "" $filename -}}
+        {{- $source := "" -}}
+        {{- if findRE `^\d+_p\d+` $filename -}}
+            {{- $source = printf "https://www.pixiv.net/artworks/%s" $id -}}
+        {{- end -}}
+        {{- $thumb := .Resize "640x webp q82" -}}
+        {{- $items = $items | append (dict "title" $title "src" .RelPermalink "thumb" $thumb.RelPermalink "width" .Width "height" .Height "source" $source) -}}
+    {{- end -}}
+{{- end -}}
+{{- return $items -}}

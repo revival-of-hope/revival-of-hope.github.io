@@ -1,0 +1,15 @@
+{{- $items := partialCached "media/gallery-data.html" . "gallery" -}}
+{{- with site.GetPage "/page/gallery" -}}
+<section class="widget gallery-widget">
+    <div class="gallery-widget-heading"><h2 class="widget-title section-title">图库</h2><a href="{{ .RelPermalink }}">查看全部</a></div>
+    <a class="gallery-preview" href="{{ .RelPermalink }}">
+        {{ with first 1 $items }}{{ range . }}
+            <img src="{{ .thumb }}" alt="{{ .title }}" width="{{ .width }}" height="{{ .height }}" loading="lazy">
+            <div><strong>{{ .title }}</strong><span>{{ len $items }} 张收藏</span></div>
+        {{ end }}
+        {{ else }}
+            <div class="gallery-placeholder">收藏的画面，慢慢积攒。<span>打开图库</span></div>
+        {{ end }}
+    </a>
+</section>
+{{- end -}}

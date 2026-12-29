@@ -1,0 +1,10 @@
+{{ define "body-class" }}template-search{{ end }}
+{{ define "right-sidebar" }}{{ partial "sidebar/right.html" (dict "Context" . "Scope" "page") }}{{ end }}
+{{ define "main" }}
+<form action="{{ .RelPermalink }}" class="search-form" data-site-search {{ with .OutputFormats.Get "json" }}data-json="{{ .RelPermalink }}"{{ end }}>
+    <p><label for="site-search-input">搜索</label><input id="site-search-input" name="keyword" placeholder="输入关键词…" type="search"></p>
+    <button aria-label="搜索">{{ partial "helper/icon" "search" }}</button>
+</form>
+<div class="search-result"><h3 class="search-result--title section-title" role="status"></h3><div class="search-result--list article-list--compact"></div></div>
+{{ partialCached "footer/footer" . }}
+{{ end }}

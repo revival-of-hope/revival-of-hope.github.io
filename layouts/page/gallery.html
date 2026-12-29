@@ -1,0 +1,19 @@
+{{ define "body-class" }}gallery-page{{ end }}
+{{ define "right-sidebar" }}{{ partial "sidebar/right.html" (dict "Context" . "Scope" "page") }}{{ end }}
+{{ define "main" }}
+{{ $items := partialCached "media/gallery-data.html" . "gallery" }}
+<header class="gallery-header"><h1>{{ .Title }}</h1><div>{{ .Content }}</div><span>{{ len $items }} 张收藏</span></header>
+<div class="collection-grid">
+    {{ range $items }}
+    <figure class="collection-item">
+        <a href="{{ .src }}" data-lightbox data-title="{{ .title }}" data-source="{{ .source }}">
+            <img src="{{ .thumb }}" alt="{{ .title }}" width="{{ .width }}" height="{{ .height }}" loading="lazy" decoding="async">
+        </a>
+        <figcaption><span>{{ .title }}</span>{{ with .source }}<a href="{{ . }}" target="_blank" rel="noopener noreferrer">Pixiv 原作 ↗</a>{{ end }}</figcaption>
+    </figure>
+    {{ else }}
+    <p class="collection-empty">这里还没有收藏，之后再来看看。</p>
+    {{ end }}
+</div>
+{{ partialCached "footer/footer" . }}
+{{ end }}

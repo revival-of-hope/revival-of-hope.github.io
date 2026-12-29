@@ -44,11 +44,13 @@ enableGitInfo = true
 [widgets]
     homepage = [
         { type = "search" },
+        { type = "music" },
+        { type = "gallery" },
         { type = "archives", params = { limit = 5 } },
         # { type = "categories", params = { limit = 10 } },
         { type = "tag-cloud", params = { limit = 10 } },
     ]
-    page = [{ type = "toc" }]
+    page = [{ type = "music" }, { type = "toc" }, { type = "gallery" }]
 
 [opengraph.twitter]
     site = ""
