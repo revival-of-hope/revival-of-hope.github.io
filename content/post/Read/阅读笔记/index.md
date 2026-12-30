@@ -57,15 +57,9 @@ math: true
 - 出版于2020年（第2版），作者：Brendan Gregg。
 
 ### ch1: 介绍
-讲的特别好,很适合运维来看
+这一章的最后一部分实战非常精彩.
 
 ### ch2: 方法论
-#### 术语和模型
-
-
-
-
-
 
 # 先放着
 ## Investing for Programmers
@@ -22685,6 +22679,7 @@ CREATE TABLE Accounts (
 ![改良图](PixPin_2026-09-15_09-37-19.webp)
 
 ![架构](PixPin_2026-09-15_09-45-01.webp)
+### ch15: 网盘设计
 
 ## 微服务设计
 - 出版于2015年（英文原版），出版商：O'Reilly，作者：Sam Newman。
