@@ -7,26 +7,6 @@ math: true
 ---
 
 # 阅读中
-## Build a Frontend Web Framework
-### ch1: 介绍
->当然，我们大多数人都听说过所谓的“虚拟 DOM（virtual DOM）”。我们听说过一种“协调算法（reconciliation algorithm）”，它能选出更新浏览器 DOM 所需的最小变更集。我们也知道，单页应用（SPA）可以在不重新加载页面的情况下修改浏览器地址栏中的 URL；如果你是个好奇心强的开发者，可能还读过浏览器的 history API（http://mng.bz/ZRdR）是如何实现这项任务的。但是，你理解所有这些部分是如何协同工作的吗？你拆解并调试过你所使用框架的代码吗？如果没有，也不必难过。大多数开发者都没有，包括一些非常有经验的开发者。这个逆向工程的过程并不容易；它需要付出大量努力（以及动机）。
-#### 框架范式
-1. 编程: 开发人员用框架特定语言编写代码
-   1. React系使用JSX,Vue,Svelte,Angular等则使用带有指令的HTML模板
-2. 构建: 代码编写完成后,框架负责进行压缩和重写(如删除空格和注释,改写变量名)
-   1. 构建大多由框架自主完成,如运行`npm run build`
-   2. 最常见的构建做法是将组件代码打包成一个庞大的`app.bundle.js`文件,第三方库和框架本身的代码则被打包到`vendors.bundle.js`里.
-   3. 组件里的css会被单独打包成`bundle.css`,html则从模板定义的html中生成.
-   4. 静态资源将被复制到输出目录
-   5. 最终所有文件都会上传到服务器并以静态方式提供
-3. 加载: 文件加载到浏览器进行渲染
-   1. 分为SSR(server-side rendered)和SPA(Single Page Application),流程略有所不同.
-   2. SPA中,服务器会返回一个几乎为空的HTML文件,加载引用的js和css文件,渲染应用程序,如果发生路由跳转或者组件更新,框架会组织页面的重新渲染,而是只更新所需的特定组件,这也是它为什么叫做单页应用.
-   3. SSR中,会在服务器渲染HTML,并且在导航时,由服务器渲染一个新的HTML页面.至于用户交互,则通过hydration实现,框架将HTML和对应的虚拟DOM进行匹配,注入css和js文件.
-
-![图解](PixPin_2026-12-28_13-21-49.webp)
-### ch2: Vanilla JavaScript
-
 
 ## Designing Data-Intensive Applications
 ### 前言
@@ -68,8 +48,22 @@ math: true
 
 - 也就是说,如果一个字符串为一连20个A,我们本需要记录20xA即可,但使用Huffman编码也最少要写20个0.
 ### ch5: Statistical Encoding
+
+
 ## Container Security
 ### ch2: Linux安全
+
+## Systems Performance,2nd edition
+- 出版于2020年（第2版），作者：Brendan Gregg。
+
+### ch1: 介绍
+讲的特别好,很适合运维来看
+
+### ch2: 方法论
+#### 术语和模型
+
+
+
 
 
 
@@ -1040,18 +1034,6 @@ Elasticsearch按节点和数据类型对数据进行分类。每个节点都有�
 
 
 
-## Systems Performance,2nd edition(待补充)
-- 出版于2020年（第2版），作者：Brendan Gregg。
-
-### ch1: 介绍
-讲的特别好,很适合运维来看
-
-### ch2: 方法论
-#### 术语和模型
-
-
-
-
 
 ## Head First Design Patterns, 2nd Edition
 ### ch1: 策略模式(STRATEGY)
@@ -1943,6 +1925,28 @@ Passkeys是存储在用户设备或者密码管理器中的安全凭据,它基�
 
 
 # 基础
+## Build a Frontend Web Framework
+### ch1: 介绍
+>当然，我们大多数人都听说过所谓的“虚拟 DOM（virtual DOM）”。我们听说过一种“协调算法（reconciliation algorithm）”，它能选出更新浏览器 DOM 所需的最小变更集。我们也知道，单页应用（SPA）可以在不重新加载页面的情况下修改浏览器地址栏中的 URL；如果你是个好奇心强的开发者，可能还读过浏览器的 history API（http://mng.bz/ZRdR）是如何实现这项任务的。但是，你理解所有这些部分是如何协同工作的吗？你拆解并调试过你所使用框架的代码吗？如果没有，也不必难过。大多数开发者都没有，包括一些非常有经验的开发者。这个逆向工程的过程并不容易；它需要付出大量努力（以及动机）。
+#### 框架范式
+1. 编程: 开发人员用框架特定语言编写代码
+   1. React系使用JSX,Vue,Svelte,Angular等则使用带有指令的HTML模板
+2. 构建: 代码编写完成后,框架负责进行压缩和重写(如删除空格和注释,改写变量名)
+   1. 构建大多由框架自主完成,如运行`npm run build`
+   2. 最常见的构建做法是将组件代码打包成一个庞大的`app.bundle.js`文件,第三方库和框架本身的代码则被打包到`vendors.bundle.js`里.
+   3. 组件里的css会被单独打包成`bundle.css`,html则从模板定义的html中生成.
+   4. 静态资源将被复制到输出目录
+   5. 最终所有文件都会上传到服务器并以静态方式提供
+3. 加载: 文件加载到浏览器进行渲染
+   1. 分为SSR(server-side rendered)和SPA(Single Page Application),流程略有所不同.
+   2. SPA中,服务器会返回一个几乎为空的HTML文件,加载引用的js和css文件,渲染应用程序,如果发生路由跳转或者组件更新,框架会组织页面的重新渲染,而是只更新所需的特定组件,这也是它为什么叫做单页应用.
+   3. SSR中,会在服务器渲染HTML,并且在导航时,由服务器渲染一个新的HTML页面.至于用户交互,则通过hydration实现,框架将HTML和对应的虚拟DOM进行匹配,注入css和js文件.
+
+![图解](PixPin_2026-12-28_13-21-49.webp)
+### ch2: Vanilla JavaScript
+介绍了不使用框架的原生网页编写,由于需要接触底层DOM,所以开发效率相当之低.
+### ch3: 虚拟DOM
+就算看这种原理性的我也读起来很烦,看来我是真的不适合搞前端.
 ## Building Real-Time Analytics Systems
 
 项目clone:

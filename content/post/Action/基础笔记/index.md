@@ -536,7 +536,9 @@ curl -sSL https://dokploy.com/install.sh | sh
 ```
 >如果你像我一样总要反复销毁服务器实例的话,当IP重复导致SSH报错时,用`ssh-keygen -R 报错IP`即可
 
->当然,如果你用国内平台的话,还需要先用国内镜像源安装Docker:`curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun`.
+>当然,如果你用国内平台的话,还需要先用国内镜像源安装Docker:`curl -fsSL https://get.docker.com | bash -s docker --mirror Aliyun`.即便用了这个也还是很慢,镜像了个寂寞.而且,**很有可能,安装了Docker之后,接下来的下载还是要用镜像**.
+
+>不要尝试使用这些平台的云控制台,巨坑无比,响应也慢,有些还不支持复制粘贴你敢信,老老实实用ps打开后ssh连接,顺利的不得了.
 
 4. 安装Dokploy后,注册你的Git仓库,导入仓库后Build即可,注入环境变量.由于Dokploy会自动配置Traefik,所以需要将无端口的完整域名导引到你的Nignx或者其他反向代理上,这需要在Domain页中配置.
 
