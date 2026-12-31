@@ -4,6 +4,7 @@ date: 2026-06-03T09:30:22+08:00
 image: 28876767_p0-＼ ハッピーバースデイ ／.webp
 description: 科研固然枯燥,却是文明进步的基石
 math: true
+draft: true
 ---
 >[!TIP]
 >自从Arxiv推出了HTML阅读模式,就再也不用担心看英文论文麻烦了,直接Google网页翻译即可
