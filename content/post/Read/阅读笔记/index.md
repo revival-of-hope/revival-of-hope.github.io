@@ -95,7 +95,8 @@ huffman这种VLC算法的问题在于,当符号出现的概率为2的负幂时�
 这一章的最后一部分实战非常精彩.
 
 ### ch2: 方法论
-
+## DuckDB in Action
+### ch1: 
 # 先放着
 ## Investing for Programmers
 ### 前言
